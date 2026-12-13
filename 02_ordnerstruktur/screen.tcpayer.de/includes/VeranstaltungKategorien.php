@@ -2,21 +2,17 @@
 /**
  * includes/VeranstaltungKategorien.php
  *
- * Kategorien des Veranstaltungskalenders auf tcpayer.de (WP "The Events
- * Calendar", öffentliche REST-API, kein Key).
+ * Kategorien des Veranstaltungskalenders auf tcpayer.de (WP-Plugin
+ * »TC Veranstaltungen«, öffentliche REST-API tcp-events/v1, kein Key).
+ * Die IDs (8/9/10) sind dieselben wie zu The-Events-Calendar-Zeiten — das
+ * Plugin nutzt dieselbe Taxonomie, gespeicherte Instanz-Filter passen weiter.
  *
- * Gebraucht an zwei Stellen:
- *   - proxies/veranstaltung-kategorien.php → Checkboxen im Instanz-Editor
- *   - proxies/veranstaltungen.php          → gespeicherte IDs abgleichen
+ * Gebraucht von proxies/veranstaltung-kategorien.php → Checkboxen im
+ * Instanz-Editor. Ein Abgleich gespeicherter IDs vor jeder Termin-Abfrage
+ * (früher nötig, weil The Events Calendar bei unbekannter ID mit HTTP 400
+ * antwortete) entfällt: das neue Plugin ignoriert unbekannte IDs still.
  *
- * WARUM DER ABGLEICH: Die Events-API beantwortet eine Abfrage mit einer
- * unbekannten Kategorie (z.B. in WordPress gelöscht, in einer Instanz aber
- * noch gespeichert) mit HTTP 400 für die GANZE Abfrage. Ein vergessener Haken
- * würde den Monitor also komplett leer machen. Deshalb werden vor jeder
- * Abfrage nur die IDs durchgelassen, die es noch gibt.
- *
- * Kurzer Datei-Cache (1 h) im cache/-Verzeichnis, damit nicht jeder
- * Monitor-Abruf zusätzlich die Kategorienliste holt.
+ * Kurzer Datei-Cache (1 h) im cache/-Verzeichnis.
  */
 
 declare(strict_types=1);
@@ -25,7 +21,7 @@ require_once __DIR__ . '/NcCache.php';
 
 final class VeranstaltungKategorien
 {
-    private const API_URL   = 'https://tcpayer.de/wp-json/tribe/events/v1/categories?per_page=100';
+    private const API_URL   = 'https://tcpayer.de/wp-json/tcp-events/v1/kategorien';
     private const CACHE_SEK = 3600;
     private const DATEI     = 'va_kategorien.json';
 
@@ -54,23 +50,6 @@ final class VeranstaltungKategorien
         return $frisch;
     }
 
-    /**
-     * Schnittmenge aus gewünschten und noch existierenden IDs.
-     * Ist die Liste nicht ladbar, gehen die Wünsche ungeprüft durch.
-     *
-     * @param int[] $ids
-     * @return int[]
-     */
-    public static function gueltigeIds(array $ids): array
-    {
-        $liste = self::laden();
-        if ($liste === null) {
-            return $ids;
-        }
-        $vorhanden = array_map(static fn($k) => (int)$k['id'], $liste);
-        return array_values(array_intersect($ids, $vorhanden));
-    }
-
     private static function holen(): ?array
     {
         $ch = curl_init(self::API_URL);
@@ -88,19 +67,19 @@ final class VeranstaltungKategorien
             return null;
         }
         $json = json_decode((string)$antwort, true);
-        if (!is_array($json) || !isset($json['categories']) || !is_array($json['categories'])) {
+        if (!is_array($json) || !isset($json['kategorien']) || !is_array($json['kategorien'])) {
             return null;
         }
 
         $liste = [];
-        foreach ($json['categories'] as $k) {
-            if (!isset($k['id'])) {
+        foreach ($json['kategorien'] as $k) {
+            if (!is_array($k) || !isset($k['id'])) {
                 continue;
             }
             $liste[] = [
                 'id'     => (int)$k['id'],
                 'name'   => html_entity_decode((string)($k['name'] ?? ''), ENT_QUOTES, 'UTF-8'),
-                'anzahl' => (int)($k['count'] ?? 0),
+                'anzahl' => (int)($k['anzahl'] ?? 0),
             ];
         }
         usort($liste, static fn($a, $b) => strcasecmp($a['name'], $b['name']));

@@ -60,7 +60,8 @@
 
         var datumStr = formatDatum(start);
         var zeitStr  = '';
-        if (start) {
+        // Ganztägig: keine Uhrzeit (sonst stünde dort »00:00 – 23:59 Uhr«)
+        if (start && !ev.ganztags) {
             zeitStr = formatZeit(start);
             if (ende && formatZeit(ende) !== '00:00') {
                 zeitStr += ' – ' + formatZeit(ende) + ' Uhr';
@@ -71,7 +72,7 @@
 
         var infoHtml =
             '<div class="tm-va-datum">'   + escapeHtml(datumStr) + '</div>'
-            + '<div class="tm-va-uhrzeit">' + escapeHtml(zeitStr)  + '</div>'
+            + (zeitStr ? '<div class="tm-va-uhrzeit">' + escapeHtml(zeitStr) + '</div>' : '')
             + '<div class="tm-va-titel">'   + escapeHtml(ev.titel)  + '</div>';
 
         // Hilfsfunktion: Klassen-Variante setzen
