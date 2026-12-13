@@ -499,7 +499,8 @@ html, body {
     z-index: 1;
 }
 
-.tm-va-slide--landscape .tm-va-overlay {
+.tm-va-slide--landscape .tm-va-overlay,
+.tm-va-slide--mittig .tm-va-rahmen .tm-va-overlay {
     position: absolute;
     inset: 0;
     background: linear-gradient(
@@ -511,7 +512,8 @@ html, body {
     z-index: 1;
 }
 
-.tm-va-slide--landscape .tm-va-info {
+.tm-va-slide--landscape .tm-va-info,
+.tm-va-slide--mittig .tm-va-rahmen .tm-va-info {
     position: absolute;
     top: 55%;
     left: 0;
@@ -522,6 +524,76 @@ html, body {
     display: flex;
     flex-direction: column;
     gap: 10px;
+    overflow: hidden;
+}
+
+/* ── Schmales Bild im breiten Container (mittig): sieht aus wie dasselbe
+   Bild im schmalen Container (Querformat-Variante), nur als Rahmen in
+   Bildbreite mittig gesetzt. Text bricht an der Bildbreite um; links/rechts
+   füllt der Glow. Breite kommt inline in px aus der Messung (frontend.js). ── */
+
+.tm-va-slide--mittig {
+    position: relative;
+}
+
+.tm-va-slide--mittig .tm-va-bild {
+    position: absolute;
+    inset: 0;
+}
+
+.tm-va-slide--mittig .tm-va-rahmen {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 100%;
+    z-index: 1;
+    overflow: hidden;
+}
+
+.tm-va-slide--mittig .tm-va-rahmen img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+/* ── Breites Bild im schmalen Container (oben): Bild oben in voller
+   Breite (Höhe inline in px aus der Messung), Text im freien Platz darunter ── */
+
+.tm-va-slide--oben {
+    display: flex;
+    flex-direction: column;
+}
+
+.tm-va-slide--oben .tm-va-bild {
+    flex: 0 0 auto;
+    width: 100%;
+    position: relative;
+    overflow: hidden;
+}
+
+.tm-va-slide--oben .tm-va-bild img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    z-index: 1;
+}
+
+.tm-va-slide--oben .tm-va-info {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px 56px 28px;
     overflow: hidden;
 }
 
