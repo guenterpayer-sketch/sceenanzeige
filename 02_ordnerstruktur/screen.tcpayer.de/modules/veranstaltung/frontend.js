@@ -48,6 +48,14 @@
             + ':' + String(d.getMinutes()).padStart(2, '0');
     }
 
+    // Bild deutlich breiter/schmaler als der Container, wenn sich die
+    // Seitenverhältnisse um mindestens diesen Faktor unterscheiden.
+    // Startwert, nicht an echten Bildern geeicht.
+    var FORM_FAKTOR = 1.3;
+    // Mindesthöhe (px, 1920×1080-Basis) für den Text unter dem Bild in
+    // Variante »oben«; darunter bleibt der Text auf dem Bild.
+    var OBEN_MIN_TEXT_PX = 360;
+
     // Bildorientierung aus Maßen; null = unbekannt
     function orientierung(breite, hoehe) {
         if (!breite || !hoehe) { return null; }
@@ -60,7 +68,8 @@
 
         var datumStr = formatDatum(start);
         var zeitStr  = '';
-        if (start) {
+        // Ganztägig: keine Uhrzeit (sonst stünde dort »00:00 – 23:59 Uhr«)
+        if (start && !ev.ganztags) {
             zeitStr = formatZeit(start);
             if (ende && formatZeit(ende) !== '00:00') {
                 zeitStr += ' – ' + formatZeit(ende) + ' Uhr';
@@ -71,12 +80,13 @@
 
         var infoHtml =
             '<div class="tm-va-datum">'   + escapeHtml(datumStr) + '</div>'
-            + '<div class="tm-va-uhrzeit">' + escapeHtml(zeitStr)  + '</div>'
+            + (zeitStr ? '<div class="tm-va-uhrzeit">' + escapeHtml(zeitStr) + '</div>' : '')
             + '<div class="tm-va-titel">'   + escapeHtml(ev.titel)  + '</div>';
 
         // Hilfsfunktion: Klassen-Variante setzen
         function setVariant(variant) {
-            el.classList.remove('tm-va-slide--portrait', 'tm-va-slide--landscape', 'tm-va-slide--keinbild');
+            el.classList.remove('tm-va-slide--portrait', 'tm-va-slide--landscape',
+                'tm-va-slide--keinbild', 'tm-va-slide--oben', 'tm-va-slide--mittig');
             el.classList.add('tm-va-slide--' + variant);
         }
 
@@ -87,43 +97,85 @@
         }
 
         var glowUrl = ev.bild_url.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        var bildHtmlLandscape = '<div class="tm-va-bild">'
-            + '<div class="tm-va-bild-glow" style="background-image:url(\'' + glowUrl + '\')"></div>'
-            + '<img alt="" src="' + escapeHtml(ev.bild_url) + '">'
-            + '</div>';
-        var bildHtmlPortrait = '<div class="tm-va-bild">'
-            + '<div class="tm-va-bild-glow" style="background-image:url(\''
-            + ev.bild_url.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + '\')"></div>'
-            + '<img alt="" src="' + escapeHtml(ev.bild_url) + '">'
-            + '</div>';
+        var glowHtml = '<div class="tm-va-bild-glow" style="background-image:url(\'' + glowUrl + '\')"></div>';
+        var imgHtml  = '<img alt="" src="' + escapeHtml(ev.bild_url) + '">';
+        var infoBox  = '<div class="tm-va-info">' + infoHtml + '</div>';
 
-        function applyLayout(orient) {
-            setVariant(orient);
-            if (orient === 'portrait') {
-                el.innerHTML = bildHtmlPortrait + '<div class="tm-va-info">' + infoHtml + '</div>';
+        // Bildmaße: aus dem Proxy, sonst nach img.onload nachgemessen
+        var bw = ev.bild_breite || 0;
+        var bh = ev.bild_hoehe  || 0;
+        var aktuell = null;
+
+        // px: Bildhöhe (oben) bzw. Rahmenbreite (mittig), aus der Messung
+        function applyLayout(variant, px) {
+            var schluessel = variant + (px ? ':' + px : '');
+            if (schluessel === aktuell) { return; }
+            aktuell = schluessel;
+            setVariant(variant);
+            if (variant === 'portrait') {
+                el.innerHTML = '<div class="tm-va-bild">' + glowHtml + imgHtml + '</div>' + infoBox;
+            } else if (variant === 'oben') {
+                // Breites Bild im schmalen Container: Bild oben in voller
+                // Breite, Text im freien Platz darunter
+                el.innerHTML = '<div class="tm-va-bild" style="height:' + px + 'px">'
+                    + glowHtml + imgHtml + '</div>' + infoBox;
+            } else if (variant === 'mittig') {
+                // Schmales Bild im breiten Container: alles wie im schmalen
+                // Container, nur als Rahmen in Bildbreite mittig gesetzt;
+                // links/rechts bleibt der Glow
+                el.innerHTML = '<div class="tm-va-bild">' + glowHtml + '</div>'
+                    + '<div class="tm-va-rahmen" style="width:' + px + 'px">'
+                    + imgHtml + '<div class="tm-va-overlay"></div>' + infoBox + '</div>';
             } else {
-                el.innerHTML = bildHtmlLandscape
-                    + '<div class="tm-va-overlay"></div>'
-                    + '<div class="tm-va-info">' + infoHtml + '</div>';
+                el.innerHTML = '<div class="tm-va-bild">' + glowHtml + imgHtml + '</div>'
+                    + '<div class="tm-va-overlay"></div>' + infoBox;
+            }
+            if (!(bw && bh)) {
+                var img = el.querySelector('img');
+                if (img) {
+                    img.onload = function () {
+                        if (img.naturalWidth && img.naturalHeight) {
+                            bw = img.naturalWidth;
+                            bh = img.naturalHeight;
+                            waehleLayout();
+                        }
+                    };
+                }
             }
         }
 
-        var o = orientierung(ev.bild_breite, ev.bild_hoehe);
-        if (o) {
-            applyLayout(o);
-            return;
+        // Anordnung aus Bild- UND Containerform. Ohne messbaren Container
+        // (vor dem Einhängen) gilt die reine Bildform wie früher.
+        function waehleLayout() {
+            var o = orientierung(bw, bh);
+            if (!o) { applyLayout('landscape'); return; }
+            if (o === 'portrait') { applyLayout('portrait'); return; }
+
+            var cw = el.clientWidth, ch = el.clientHeight;
+            if (!cw || !ch) { applyLayout('landscape'); return; }
+
+            var rel = (bw / bh) / (cw / ch);
+            if (rel >= FORM_FAKTOR) {
+                // Platz unter dem Bild muss für Datum/Uhrzeit/Titel reichen,
+                // sonst bleibt es beim Text auf dem Bild
+                var frei = ch - cw * bh / bw;
+                if (frei >= OBEN_MIN_TEXT_PX) {
+                    applyLayout('oben', Math.round(cw * bh / bw));
+                } else {
+                    applyLayout('landscape');
+                }
+            } else if (rel <= 1 / FORM_FAKTOR) {
+                applyLayout('mittig', Math.round(ch * bw / bh));
+            } else {
+                applyLayout('landscape');
+            }
         }
 
-        // Maße unbekannt → Bild laden und nachmessen, bis dahin landscape als Fallback
-        applyLayout('landscape');
-        var img = el.querySelector('img');
-        if (img) {
-            img.onload = function () {
-                if (img.naturalWidth && img.naturalHeight) {
-                    applyLayout(orientierung(img.naturalWidth, img.naturalHeight) || 'landscape');
-                }
-            };
-        }
+        waehleLayout();
+        // Nach dem Einhängen ins DOM (Engine-Hook onMount) mit echter
+        // Containergröße neu entscheiden. Während der unsichtbaren
+        // Settle-Phase, daher kein sichtbares Umspringen.
+        el._vaNachMount = waehleLayout;
     }
 
     window.TanzschuleModule.veranstaltung = {
@@ -175,7 +227,19 @@
                         el.className = 'tm-modul-veranstaltung tm-va-slide';
                         el.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;';
                         renderSlide(el, ev);
-                        return { el: el, dauerSek: dauerSek, uebergang: uebergang };
+                        return {
+                            el: el, dauerSek: dauerSek, uebergang: uebergang,
+                            onMount: function () {
+                                // Größe steht nicht zwingend im ersten Frame →
+                                // bis zu 20× im 50-ms-Takt nachmessen
+                                var n = 0;
+                                (function versuche() {
+                                    if (!el._vaNachMount) { return; }
+                                    if (el.clientWidth && el.clientHeight) { el._vaNachMount(); return; }
+                                    if (++n < 20) { setTimeout(versuche, 50); }
+                                })();
+                            }
+                        };
                     }));
                 })
                 .catch(function () {

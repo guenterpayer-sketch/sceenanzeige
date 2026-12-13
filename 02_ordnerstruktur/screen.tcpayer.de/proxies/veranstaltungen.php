@@ -2,14 +2,18 @@
 /**
  * proxies/veranstaltungen.php
  *
- * Serverseitiger Proxy für die WordPress "The Events Calendar" REST-API
- * (öffentlich, kein API-Key erforderlich).
+ * Serverseitiger Proxy für das WordPress-Plugin »TC Veranstaltungen« auf
+ * tcpayer.de (öffentliche REST-API tcp-events/v1, kein API-Key).
+ * Löst seit Schritt 37 »The Events Calendar« ab; Schnittstelle siehe
+ * Abschnitt »Modul veranstaltung« in CLAUDE.md.
  *
  * Aufruf vom Frontend:
  *   GET proxies/veranstaltungen.php[?anzahl=<int>][&kategorien=<id>,<id>]
  *
- * Liefert:
- *   { "events": [ { titel, start_date, end_date, bild_url, venue, beschreibung } ] }
+ * Liefert (Format unverändert gegenüber The-Events-Calendar-Zeiten, damit das
+ * Modul nicht angefasst werden muss; neu nur "ganztags"):
+ *   { "events": [ { titel, start_date, end_date, ganztags, bild_url,
+ *                   bild_breite, bild_hoehe, venue, beschreibung } ] }
  */
 
 declare(strict_types=1);
@@ -22,30 +26,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
     exit;
 }
 
-$anzahl = max(1, min(20, (int)($_GET['anzahl'] ?? 5)));
-$heute  = date('Y-m-d');
+const VA_API_TERMINE = 'https://tcpayer.de/wp-json/tcp-events/v1/termine';
 
-$apiUrl = 'https://tcpayer.de/wp-json/tribe/events/v1/events'
-    . '?per_page=' . $anzahl
-    . '&start_date=' . urlencode($heute);
+$anzahl = max(1, min(20, (int)($_GET['anzahl'] ?? 5)));
+$apiUrl = VA_API_TERMINE . '?anzahl=' . $anzahl;
 
 // Kategorie-Filter (Instanz-Einstellung "kategorien", hier als "8,10").
-// Gefiltert wird bei der API selbst, damit "anzahl" auch nach dem Filtern
-// stimmt. Unbekannte IDs werden vorher aussortiert — die API würde sonst die
-// ganze Abfrage mit HTTP 400 ablehnen. Bleibt nichts übrig, gibt es bewusst
-// eine leere Liste statt aller Termine.
+// Gefiltert wird beim Plugin selbst, damit "anzahl" auch nach dem Filtern
+// stimmt. Unbekannte IDs ignoriert das Plugin still; sind alle unbekannt,
+// kommt eine leere Liste (nicht alle Termine). Ein Abgleich vorab wie zu
+// The-Events-Calendar-Zeiten (HTTP 400 bei unbekannter ID) entfällt.
 $kategorienParam = trim((string)($_GET['kategorien'] ?? ''));
 if ($kategorienParam !== '') {
-    require __DIR__ . '/../includes/VeranstaltungKategorien.php';
-    $gewuenscht = array_values(array_unique(array_filter(
+    $ids = array_values(array_unique(array_filter(
         array_map('intval', explode(',', $kategorienParam)),
         static fn($id) => $id > 0
     )));
-    $gueltig = VeranstaltungKategorien::gueltigeIds($gewuenscht);
-    if (empty($gueltig)) {
+    if (empty($ids)) {
+        // Filter gesetzt, aber keine brauchbare ID → bewusst leer statt alle.
         proxy_json_exit(['events' => []]);
     }
-    $apiUrl .= '&categories=' . implode(',', $gueltig);
+    $apiUrl .= '&kategorien=' . implode(',', $ids);
 }
 
 $ch = curl_init($apiUrl);
@@ -67,47 +68,57 @@ if ($httpCode >= 400) {
     proxy_fehler('Fehler von tcpayer.de (HTTP ' . $httpCode . ').', 502);
 }
 
-$json = json_decode($antwort, true);
-if (!is_array($json) || !isset($json['events'])) {
-    proxy_fehler('Unerwartete Antwort von der Events-API.', 502);
+$json = json_decode((string)$antwort, true);
+if (!is_array($json) || !isset($json['termine']) || !is_array($json['termine'])) {
+    proxy_fehler('Unerwartete Antwort von der Veranstaltungs-API.', 502);
+}
+
+/**
+ * ISO 8601 mit Offset ("2026-12-26T19:30:00+01:00") → Ortszeit ohne Zone
+ * ("2026-12-26 19:30:00"). Bewusst ohne Zone: Das Modul parst den Wert im
+ * Browser; mit Offset würde er in die Zeitzone des Geräts umgerechnet, und die
+ * ist bei den Google-TV-Geräten nicht verlässlich. So steht auf dem Monitor
+ * immer die Uhrzeit, die auf tcpayer.de eingetragen ist.
+ */
+function va_ortszeit(mixed $iso): string
+{
+    if (!is_string($iso) || $iso === '') {
+        return '';
+    }
+    try {
+        $d = new DateTimeImmutable($iso);
+    } catch (Exception $e) {
+        return '';
+    }
+    return $d->setTimezone(new DateTimeZone('Europe/Berlin'))->format('Y-m-d H:i:s');
 }
 
 $events = [];
-foreach ($json['events'] as $ev) {
-    // Bild: image ist false oder ein Objekt mit url/width/height
+foreach ($json['termine'] as $t) {
+    if (!is_array($t)) {
+        continue;
+    }
+
     $bildUrl    = null;
     $bildBreite = null;
     $bildHoehe  = null;
-    if (!empty($ev['image']) && is_array($ev['image']) && !empty($ev['image']['url'])) {
-        $bildUrl    = (string)$ev['image']['url'];
-        $bildBreite = isset($ev['image']['width'])  ? (int)$ev['image']['width']  : null;
-        $bildHoehe  = isset($ev['image']['height']) ? (int)$ev['image']['height'] : null;
-    }
-
-    // Venue-Name aus dem venue-Objekt (Feld "venue" enthält den Namen als String)
-    $venue = '';
-    if (!empty($ev['venue']) && is_array($ev['venue'])) {
-        $venue = (string)($ev['venue']['venue'] ?? '');
-    }
-
-    // Beschreibung: HTML entfernen + kürzen
-    $beschreibung = '';
-    if (!empty($ev['description'])) {
-        $beschreibung = trim(strip_tags((string)$ev['description']));
-        if (mb_strlen($beschreibung) > 160) {
-            $beschreibung = mb_substr($beschreibung, 0, 157) . '…';
-        }
+    if (!empty($t['bild']) && is_array($t['bild']) && !empty($t['bild']['url'])) {
+        $bildUrl    = (string)$t['bild']['url'];
+        $bildBreite = isset($t['bild']['breite']) ? (int)$t['bild']['breite'] : null;
+        $bildHoehe  = isset($t['bild']['hoehe'])  ? (int)$t['bild']['hoehe']  : null;
     }
 
     $events[] = [
-        'titel'        => (string)($ev['title'] ?? ''),
-        'start_date'   => (string)($ev['start_date'] ?? ''),
-        'end_date'     => (string)($ev['end_date'] ?? ''),
+        'titel'        => (string)($t['titel'] ?? ''),
+        'start_date'   => va_ortszeit($t['beginn'] ?? ''),
+        'end_date'     => va_ortszeit($t['ende'] ?? ''),
+        'ganztags'     => !empty($t['ganztags']),
         'bild_url'     => $bildUrl,
         'bild_breite'  => $bildBreite,
         'bild_hoehe'   => $bildHoehe,
-        'venue'        => $venue,
-        'beschreibung' => $beschreibung,
+        // Das Plugin kennt keinen Ort; Feld bleibt für das Modul erhalten.
+        'venue'        => '',
+        'beschreibung' => (string)($t['beschreibung'] ?? ''),
     ];
 }
 
