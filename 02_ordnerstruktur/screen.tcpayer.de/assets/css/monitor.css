@@ -948,4 +948,54 @@ html, body {
         font-size: 13px;
         min-width: 0;
     }
+
+    /* ── Mobil-Bühne (Schritt 40): veranstaltung + ankuendigung ─────────────
+       monitor.js setzt Slides mit `buehne: true` in eine Fläche in
+       Fernseher-Form (960 px breit, Höhe wie die TV-Spalte) und verkleinert
+       sie per transform auf Handybreite. Die Elemente entstehen nur auf dem
+       Handy (gleiche Bedingung im JS), die Regeln stehen trotzdem hier, damit
+       alles Mobile an einer Stelle liegt. */
+
+    .tm-buehne-huelle {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        background: #0a0a0a;
+    }
+
+    /* Glow aus dem Bild füllt den Platz über und unter der Bühne */
+    .tm-buehne-glow {
+        position: absolute;
+        inset: -40px;
+        background-size: cover;
+        background-position: center;
+        filter: blur(28px) brightness(0.6) saturate(1.3);
+    }
+
+    /* Verlauf: zum oberen und unteren Rand hin in den Seitenhintergrund */
+    .tm-buehne-huelle::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+            to bottom,
+            #0a0a0a 0%,
+            rgba(10, 10, 10, 0) 28%,
+            rgba(10, 10, 10, 0) 72%,
+            #0a0a0a 100%
+        );
+        z-index: 1;
+        pointer-events: none;
+    }
+
+    /* Breite/Höhe und scale() setzt monitor.js inline */
+    .tm-buehne {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform-origin: center center;
+        overflow: hidden;
+        z-index: 2;
+        box-shadow: 0 0 60px rgba(0, 0, 0, 0.6);
+    }
 }

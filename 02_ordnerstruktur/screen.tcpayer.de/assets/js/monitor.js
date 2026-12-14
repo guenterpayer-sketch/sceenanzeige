@@ -246,6 +246,11 @@
     //              für Setup, das ein lebendes DOM braucht (Player-Start,
     //              Höhen messen)
     //   destroy    optional: Intervalle/Player/Listener abbauen
+    //   buehne     optional true: auf dem Handy (max-width 700px) wird el in
+    //              eine Bühne in Fernseher-Form gesetzt (BUEHNE_BREITE ×
+    //              Spaltenhöhe am TV), als Ganzes auf Handybreite verkleinert,
+    //              senkrecht mittig; oben/unten Glow + Verlauf. Am TV: nichts.
+    //   buehneBild optional: Bild-URL für den Glow um die Bühne
     //
     // Interner Slide-Descriptor der Engine ergänzt mount(el)/freeze(el).
 
@@ -253,6 +258,54 @@
     var MODUL_SETTLE_MS        = 800;           // Pre-render unsichtbar, analog Playlist-SETTLE_MS
     var MELDET_ENDE_TIMEOUT_MS = 15 * 60 * 1000; // Sicherheits-Timeout für meldetEnde-Slides
     var MODUL_WATCHDOG_MS      = 15000;         // Frist für getSlides → fertig()
+
+    // ── Mobil-Bühne (Schritt 40) ─────────────────────────────────────────────
+    // Module mit slide.buehne sehen auf dem Handy exakt so aus wie in einer
+    // halben Spalte am Fernseher, nur verkleinert. Breite fest, Höhe wie am TV
+    // (1080 minus Header/Ticker der Playlist — auf dem Handy sind beide zwar
+    // ausgeblendet, die Form soll aber dieselbe sein). Die Module messen
+    // clientWidth/-Height der Bühne (transform zählt dort nicht mit) und
+    // treffen deshalb dieselben Layout-Entscheidungen wie am Monitor.
+    // Gleiche Bedingung wie der Mobil-Block in monitor.css; die Saal-Seiten
+    // melden per width=1920 immer 1920 px und erreichen das hier nie.
+    var BUEHNE_BREITE   = 960;
+    var MOBIL_QUERY     = '(max-width: 700px)';
+    var _buehneHoehe    = 930;      // von renderSpalten je Playlist gesetzt
+
+    function istMobil() {
+        return !!(window.matchMedia && window.matchMedia(MOBIL_QUERY).matches);
+    }
+
+    function skaliereBuehne(buehne) {
+        var huelle = buehne.parentNode;
+        if (!huelle || !huelle.clientWidth) { return; }
+        var faktor = huelle.clientWidth / BUEHNE_BREITE;
+        buehne.style.transform = 'translate(-50%, -50%) scale(' + faktor + ')';
+    }
+
+    function baueBuehne(slide) {
+        var huelle = document.createElement('div');
+        huelle.className = 'tm-buehne-huelle';
+        if (slide.buehneBild) {
+            var glow = document.createElement('div');
+            glow.className = 'tm-buehne-glow';
+            glow.style.backgroundImage = 'url("' + String(slide.buehneBild).replace(/"/g, '%22') + '")';
+            huelle.appendChild(glow);
+        }
+        var buehne = document.createElement('div');
+        buehne.className = 'tm-buehne';
+        buehne.style.width  = BUEHNE_BREITE + 'px';
+        buehne.style.height = _buehneHoehe + 'px';
+        buehne.appendChild(slide.el);
+        huelle.appendChild(buehne);
+        return huelle;
+    }
+
+    // Handy gedreht / Fenstergröße geändert → alle Bühnen neu skalieren
+    window.addEventListener('resize', function () {
+        var alle = document.querySelectorAll('.tm-buehne');
+        for (var i = 0; i < alle.length; i++) { skaliereBuehne(alle[i]); }
+    });
 
     function modulAnzeigeDauer(mod) {
         if (mod.inhalte && mod.inhalte.length > 0) {
@@ -281,7 +334,15 @@
             uebergang:  slide.uebergang === 'none' ? 'none' : 'fade',
             slide:      slide,
             mount: function (el) {
-                if (slide.el) { el.appendChild(slide.el); }
+                if (slide.el) {
+                    if (slide.buehne && istMobil()) {
+                        var huelle = baueBuehne(slide);
+                        el.appendChild(huelle);
+                        skaliereBuehne(huelle.querySelector('.tm-buehne'));
+                    } else {
+                        el.appendChild(slide.el);
+                    }
+                }
                 if (typeof slide.onMount === 'function') {
                     try { slide.onMount(el); } catch (e) { console.error('[engine] onMount-Fehler:', e); }
                 }
@@ -481,6 +542,13 @@
         var anzahl  = playlist.spalten_anzahl || 1;
         var i, mods;
 
+        // Bühnenhöhe = Spaltenhöhe am Fernseher (Header 80 px, Ticker 70 px).
+        // doRender setzt _tmTickerSichtbar (Ticker nur mit Einträgen sichtbar);
+        // ohne den Wert (Playlist-Vorschau) zählt der Playlist-Schalter.
+        var tickerSichtbar = (typeof playlist._tmTickerSichtbar === 'boolean')
+            ? playlist._tmTickerSichtbar : playlist.footer_ticker !== false;
+        _buehneHoehe = 1080 - (playlist.header_sichtbar ? 80 : 0) - (tickerSichtbar ? 70 : 0);
+
         // 1. Spalten-Zyklusdauern berechnen
         var zyklenMs  = {};
         var maxCycleMs = 0;
@@ -532,6 +600,7 @@
                                        : !footerEl.classList.contains('tm-hidden');
             var newHeader = !!pl.header_sichtbar;
             var newFooter = pl.footer_ticker !== false && !!(ticker && ticker.length);
+            pl._tmTickerSichtbar = newFooter;   // für die Mobil-Bühnenhöhe (renderSpalten)
             _currentPl = pl;
 
             var oldLayout = mainEl.querySelector('.tm-layout');
