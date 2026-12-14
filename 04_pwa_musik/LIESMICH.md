@@ -14,8 +14,11 @@ Icons neu bauen (Pillow nötig: `pip install pillow`):
 python3 04_pwa_musik/icons-bauen.py
 ```
 
-Das Skript schreibt nach `02_ordnerstruktur/musik.tcpayer.de/icons/` (Live) und
-`02_ordnerstruktur/testmon.spass-am-tanzen.de/mobil/icons/` (Staging).
+Das Skript schreibt nach `02_ordnerstruktur/musik.tcpayer.de/app-icons/` (Live) und
+`02_ordnerstruktur/testmon.spass-am-tanzen.de/mobil/app-icons/` (Staging).
+
+**Ordnername nicht `icons/`:** all-inkl leitet `/icons/` serverweit auf die
+Apache-Standardsymbole um — eigene Dateien unter diesem Pfad liefern 404.
 
 ## Installieren (Gäste)
 

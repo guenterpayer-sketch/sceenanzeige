@@ -9,12 +9,15 @@ installierbare Mobil-Ansicht (PWA, Schritt 39) an Bildern braucht:
   04_pwa_musik/logo-weiss.png    freigestellt, weiss, transparenter Grund
 
   und je Zielordner (Live musik.tcpayer.de + Staging testmon/mobil):
-  icons/icon-192.png             App-Icon (purpose "any")
-  icons/icon-512.png             App-Icon (purpose "any")
-  icons/icon-maskable-512.png    Android darf rund/eckig zuschneiden
+  app-icons/icon-192.png         App-Icon (purpose "any")
+  app-icons/icon-512.png         App-Icon (purpose "any")
+  app-icons/icon-maskable-512.png  Android darf rund/eckig zuschneiden
                                  -> Logo kleiner, innerhalb der Safe Zone
-  icons/apple-touch-icon.png     180 px fuer iPhone/iPad
-  icons/favicon-32.png           Browser-Tab
+  app-icons/apple-touch-icon.png 180 px fuer iPhone/iPad
+  app-icons/favicon-32.png       Browser-Tab
+
+  Ordnername bewusst NICHT "icons": all-inkl leitet /icons/ serverweit auf
+  die Apache-Standardsymbole um (Alias) -> eigene Dateien dort liefern 404.
 
 Motiv: weisses Logo auf Markenrot #ad2121 (Entscheidung Schritt 39).
 
@@ -41,8 +44,8 @@ REPO = HIER.parent
 QUELLE = HIER / 'logo-original.webp'
 
 ZIELE = [
-    REPO / '02_ordnerstruktur' / 'musik.tcpayer.de' / 'icons',
-    REPO / '02_ordnerstruktur' / 'testmon.spass-am-tanzen.de' / 'mobil' / 'icons',
+    REPO / '02_ordnerstruktur' / 'musik.tcpayer.de' / 'app-icons',
+    REPO / '02_ordnerstruktur' / 'testmon.spass-am-tanzen.de' / 'mobil' / 'app-icons',
 ]
 
 # Logo-Hoehe als Anteil der Kantenlaenge.
