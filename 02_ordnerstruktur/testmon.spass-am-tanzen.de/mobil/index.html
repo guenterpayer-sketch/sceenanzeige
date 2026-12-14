@@ -6,7 +6,18 @@
          nur damit greift der Mobil-Block in monitor.css -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0a0a0a">
-    <title>Musik – Staging-Test</title>
+    <title>Songanzeige – Staging-Test</title>
+
+    <!-- Installierbar als Web-App (PWA, Schritt 39). Manifest, Service Worker
+         und Icons liegen in DIESEM Ordner — sie müssen von derselben Domain
+         kommen wie die Seite. Icons: 04_pwa_musik/icons-bauen.py -->
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="TCP Test">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <link rel="stylesheet" href="https://screen.spass-am-tanzen.de/assets/css/monitor.css">
 </head>
 <body>
@@ -47,5 +58,14 @@
 </script>
 <script src="https://screen.spass-am-tanzen.de/assets/js/module-loader.js"></script>
 <script src="https://screen.spass-am-tanzen.de/assets/js/monitor.js"></script>
+<script>
+    /* Service Worker nur für Installierbarkeit + Offline-Ersatzseite; er
+       speichert keine Anzeige-Inhalte zwischen (siehe sw.js). */
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+            navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
+    }
+</script>
 </body>
 </html>

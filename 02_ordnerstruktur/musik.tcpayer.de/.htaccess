@@ -1,0 +1,14 @@
+# Mobil-Ansicht als installierbare Web-App (PWA, Schritt 39)
+
+# Manifest mit korrektem Typ ausliefern (Apache kennt .webmanifest nicht immer)
+<IfModule mod_mime.c>
+    AddType application/manifest+json .webmanifest
+</IfModule>
+
+# Service Worker und Startseite nie aus dem Browser-Cache — sonst kommen
+# Änderungen erst Stunden später bei den installierten Apps an
+<IfModule mod_headers.c>
+    <FilesMatch "^(sw\.js|index\.html|manifest\.webmanifest)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>
