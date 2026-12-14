@@ -88,7 +88,10 @@
                     dauerSek:  (eintrag.dauer_sek && eintrag.dauer_sek > 0)
                         ? eintrag.dauer_sek
                         : (settings.intervall_sek || 12),
-                    uebergang: uebergang
+                    uebergang: uebergang,
+                    // Handy: wie in der halben Spalte am TV, verkleinert
+                    buehne:     true,
+                    buehneBild: bildUrl
                 };
             }));
         }

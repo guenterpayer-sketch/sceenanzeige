@@ -229,6 +229,8 @@
                         renderSlide(el, ev);
                         return {
                             el: el, dauerSek: dauerSek, uebergang: uebergang,
+                            // Handy: wie in der halben Spalte am TV, verkleinert
+                            buehne: true, buehneBild: ev.bild_url || null,
                             onMount: function () {
                                 // Größe steht nicht zwingend im ersten Frame →
                                 // bis zu 20× im 50-ms-Takt nachmessen
