@@ -11,8 +11,8 @@
    offline.html die VERSION hochzählen, damit der neue Stand geholt wird.
    ========================================================================== */
 
-var VERSION = 'tm-pwa-1';
-var OFFLINE = ['offline.html', 'icons/icon-192.png'];
+var VERSION = 'tm-pwa-2';
+var OFFLINE = ['offline.html', 'app-icons/icon-192.png'];
 
 self.addEventListener('install', function (e) {
     e.waitUntil(
