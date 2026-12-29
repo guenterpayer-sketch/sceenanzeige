@@ -380,7 +380,7 @@ body {
 .adm-card h2 { margin-top: 0; }
 .field { margin-bottom: 14px; }
 .field > label { display: block; font-size: 14px; color: #33424f; margin-bottom: 4px; }
-.field input[type="text"], .field input[type="number"], .field select, .field textarea {
+.field input[type="text"], .field input[type="number"], .field input[type="datetime-local"], .field select, .field textarea {
     width: 100%; max-width: 520px; padding: 8px 10px; border: 1px solid #dde3ea; border-radius: 6px; font-size: 14px;
 }
 .field-bool > label { display: flex; align-items: center; gap: 8px; }

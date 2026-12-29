@@ -235,6 +235,93 @@ html, body {
     margin-top: 16px;
 }
 
+/* Countdown: alle Größen in cqw → skaliert mit der Spaltenbreite */
+.tm-uhr--countdown .tm-uhr-inhalt {
+    max-width: 96%;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.tm-uhr--countdown .tm-uhr-pill {
+    padding: 3cqw;
+}
+
+.tm-cd-titel {
+    font-size: 5cqw;
+    font-weight: 600;
+    line-height: 1.2;
+    margin-bottom: 3cqw;
+}
+
+.tm-cd-bloecke {
+    display: flex;
+    justify-content: center;
+}
+
+.tm-cd-block {
+    width: 19cqw;
+    padding: 2.4cqw 0;
+    margin: 0 1cqw;
+    border-radius: 1.2cqw;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.tm-uhr-pill .tm-cd-block {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.tm-cd-zahl {
+    font-size: 10cqw;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.tm-cd-block:last-child .tm-cd-zahl {
+    color: #ff5a5a;
+}
+
+.tm-cd-einheit {
+    font-size: 2.5cqw;
+    line-height: 1.3;
+    margin-top: 0.6cqw;
+    color: #dcdcdc;
+}
+
+.tm-cd-zeile {
+    font-size: 13cqw;
+    font-weight: 700;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+}
+
+.tm-cd-finale {
+    font-size: 34cqw;
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.tm-cd-endtext {
+    font-size: 9cqw;
+    font-weight: 700;
+    line-height: 1.15;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.95);
+}
+
+.tm-cd-feuerwerk {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+}
+
+@container (max-width: 1000px) {
+    .tm-cd-titel  { font-size: 7cqw; }
+    .tm-cd-finale { font-size: 58cqw; }
+}
+
 /* ── Module: bild ────────────────────────────────────────────────────────── */
 
 .tm-modul-bild {

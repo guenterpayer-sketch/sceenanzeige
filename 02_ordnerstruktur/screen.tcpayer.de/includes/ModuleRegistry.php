@@ -98,7 +98,13 @@ final class ModuleRegistry
         $label = htmlspecialchars($field['label'] ?? $field['key']);
         $type = $field['type'] ?? 'text';
 
-        $out = '<div class="field field-' . htmlspecialchars($type) . '">';
+        // Optional "nur_bei": {"feld": ["wert", …]} → Feld nur einblenden, wenn
+        // das andere Feld einen dieser Werte hat (Umschaltung in instanz.js).
+        // Reine Anzeige: ausgeblendete Felder werden weiterhin mitgespeichert.
+        $nurBei = !empty($field['nur_bei'])
+            ? ' data-nur-bei="' . htmlspecialchars((string)json_encode($field['nur_bei'])) . '"'
+            : '';
+        $out = '<div class="field field-' . htmlspecialchars($type) . '"' . $nurBei . '>';
         $out .= '<label for="f_' . $key . '">' . $label . '</label>';
 
         switch ($type) {
@@ -165,6 +171,13 @@ final class ModuleRegistry
                 $out .= '</div>';
                 break;
 
+            case 'datetime':
+                // Gespeichert als ISO 8601 mit Offset; das Eingabefeld zeigt
+                // immer deutsche Ortszeit (die ersten 16 Zeichen).
+                $val = htmlspecialchars(substr((string)($value ?? ''), 0, 16));
+                $out .= '<input type="datetime-local" id="f_' . $key . '" name="' . $name . '" value="' . $val . '">';
+                break;
+
             case 'textarea':
                 $val = htmlspecialchars((string)($value ?? ''));
                 $out .= '<textarea id="f_' . $key . '" name="' . $name . '">' . $val . '</textarea>';
@@ -214,6 +227,14 @@ final class ModuleRegistry
                         ? array_values(array_unique(array_filter(array_map('intval', $ids), static fn($i) => $i > 0)))
                         : [];
                     $result[$key] = $ids ? json_encode($ids) : '';
+                    break;
+                case 'datetime':
+                    // Deutsche Ortszeit → ISO 8601 MIT Offset, damit der Browser
+                    // unabhängig von der Geräte-Zeitzone den richtigen Moment kennt.
+                    $dt = is_string($raw)
+                        ? DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i', substr($raw, 0, 16), new DateTimeZone('Europe/Berlin'))
+                        : false;
+                    $result[$key] = $dt ? $dt->format('Y-m-d\\TH:i:sP') : '';
                     break;
                 case 'room_picker':
                     // Gespeichert als int: 0 = alle Säle, sonst room_id
