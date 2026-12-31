@@ -122,6 +122,7 @@ window.BACKEND_BASE = '';
 window.UPLOADS_URL  = '/uploads';
 window.TM_ENGINE_ONLY = true; // monitor.js liefert nur die Slide-Engine, kein Polling
 var PREVIEW = <?= $previewJson ?>;
+var SERVER_ZEIT = <?= (int)round(microtime(true) * 1000) ?>; // Basis für den Countdown
 </script>
 <script src="/assets/js/module-loader.js?v=<?= @filemtime(__DIR__ . '/../assets/js/module-loader.js') ?: time() ?>"></script>
 <script src="/assets/js/monitor.js?v=<?= @filemtime(__DIR__ . '/../assets/js/monitor.js') ?: time() ?>"></script>
@@ -237,6 +238,7 @@ var PREVIEW = <?= $previewJson ?>;
     // Module je Spalte rendern — über dieselbe Slide-Engine wie die Monitore
     // (monitor.js mit TM_ENGINE_ONLY): identisches Settle-/Dissolve-Verhalten,
     // Spalten-Synchronisation und Unterstützung für getSlides-Module.
+    window.TanzschuleEngine.setzeServerzeit(SERVER_ZEIT);
     window.TanzschuleEngine.renderSpalten(layoutEl, pl);
 })();
 </script>

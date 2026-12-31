@@ -528,3 +528,23 @@
                 + 'Kategorien konnten nicht geladen werden.</span>';
         });
 })();
+
+// ---- Abhängige Einstellungsfelder ("nur_bei" in module.json) ----
+// Blendet z.B. die Countdown-Felder nur bei Countdown-Darstellung ein.
+(function () {
+    var felder = document.querySelectorAll('.field[data-nur-bei]');
+    if (felder.length === 0) { return; }
+
+    function aktualisiere() {
+        felder.forEach(function (feld) {
+            var regeln = JSON.parse(feld.getAttribute('data-nur-bei'));
+            feld.hidden = !Object.keys(regeln).every(function (key) {
+                var quelle = document.getElementById('f_' + key);
+                return !quelle || regeln[key].indexOf(quelle.value) !== -1;
+            });
+        });
+    }
+
+    document.addEventListener('change', aktualisiere);
+    aktualisiere();
+})();

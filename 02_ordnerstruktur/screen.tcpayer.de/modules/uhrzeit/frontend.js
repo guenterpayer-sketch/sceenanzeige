@@ -10,6 +10,11 @@
  *   analog  — SVG-Zifferblatt (Ziffern 12/3/6/9 + Striche, Sekundenzeiger
  *             im Markenrot), Datum darunter
  *
+ *   countdown_bloecke / countdown_zeile — zählt auf settings.countdown_ziel
+ *             (ISO 8601 mit Offset) herunter, danach Endtext, Endtext +
+ *             Feuerwerk oder normale Uhr. Zeitbasis ist die Serverzeit
+ *             (TanzschuleEngine.jetzt), nicht die Geräteuhr.
+ *
  * Optional Hintergrundbild aus der Mediathek (settings.hintergrund_bild =
  * Dateiname): Uhr + Datum sitzen dann auf einer abgerundeten Pill mit
  * konfigurierbarer Transparenz (settings.pill_transparenz) — gleiches
@@ -81,10 +86,174 @@
         return s;
     }
 
+    var FEUERWERK_MS = 10 * 60 * 1000; // danach bleibt nur der Text stehen
+
+    function jetzt() {
+        var engine = window.TanzschuleEngine;
+        return (engine && engine.jetzt) ? engine.jetzt() : Date.now();
+    }
+
+    function div(klasse, text) {
+        var el = document.createElement('div');
+        el.className = klasse;
+        if (text !== undefined) { el.textContent = text; }
+        return el;
+    }
+
+    /**
+     * Feuerwerk auf einem Canvas hinter dem Text. Bewusst sparsam (ca. 30
+     * Bilder/s, begrenzte Partikelzahl), weil die Google-TV-Geräte schwach sind.
+     * @return {function} stoppt die Animation und entfernt das Canvas
+     */
+    function starteFeuerwerk(wurzel, vorElement) {
+        var FARBEN = ['#ff5a5a', '#ffd36b', '#ffffff', '#ff9d3c'];
+        var canvas = document.createElement('canvas');
+        canvas.className = 'tm-cd-feuerwerk';
+        wurzel.insertBefore(canvas, vorElement);
+        var ctx = canvas.getContext('2d');
+        var partikel = [], raf = 0, letztesBild = 0, letzteRakete = -1000;
+
+        function bild(t) {
+            raf = requestAnimationFrame(bild);
+            if (t - letztesBild < 30) { return; }
+            letztesBild = t;
+
+            var b = Math.round(wurzel.clientWidth / 2), h = Math.round(wurzel.clientHeight / 2);
+            if (b === 0 || h === 0) { return; }
+            if (canvas.width !== b || canvas.height !== h) { canvas.width = b; canvas.height = h; }
+
+            if (t - letzteRakete > 700) {
+                letzteRakete = t;
+                var x = b * (0.1 + Math.random() * 0.8), y = h * (0.1 + Math.random() * 0.5);
+                var farbe = FARBEN[Math.floor(Math.random() * FARBEN.length)];
+                for (var i = 0; i < 60; i++) {
+                    var a = Math.random() * Math.PI * 2, v = (0.2 + Math.random()) * h / 110;
+                    partikel.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rest: 1, farbe: farbe });
+                }
+            }
+
+            ctx.clearRect(0, 0, b, h);
+            partikel = partikel.filter(function (p) { return p.rest > 0; });
+            partikel.forEach(function (p) {
+                p.x += p.vx; p.y += p.vy; p.vy += h / 9000; p.rest -= 0.02;
+                ctx.globalAlpha = Math.max(0, p.rest);
+                ctx.fillStyle = p.farbe;
+                ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+            });
+        }
+        raf = requestAnimationFrame(bild);
+
+        return function () {
+            cancelAnimationFrame(raf);
+            if (canvas.parentNode) { canvas.parentNode.removeChild(canvas); }
+        };
+    }
+
+    /**
+     * Countdown in inhaltEl betreiben. Das Gerüst wird nur beim Wechsel der
+     * Phase neu gebaut, sonst werden nur die Zahlen getauscht (kein Flackern).
+     * @return {function} räumt Timer und Feuerwerk ab
+     */
+    function starteCountdown(el, inhaltEl, settings) {
+        var ziel    = Date.parse(settings.countdown_ziel || '');
+        var titel   = String(settings.countdown_titel || '').trim();
+        var endtext = String(settings.countdown_endtext || '').trim();
+        var zeile   = settings.darstellung === 'countdown_zeile';
+        var phase = '', felder = [], timer = null, stoppeFeuerwerk = null;
+
+        function baue(neuePhase, elemente) {
+            phase = neuePhase;
+            inhaltEl.innerHTML = '';
+            elemente.forEach(function (e) { inhaltEl.appendChild(e); });
+        }
+
+        function zeigeUhr() {
+            if (phase !== 'uhr') {
+                felder = [div('tm-uhrzeit-zeit'), div('tm-uhrzeit-datum')];
+                baue('uhr', settings.zeige_datum !== false ? felder : [felder[0]]);
+            }
+            var now = new Date(jetzt());
+            felder[0].textContent = formatZeit(now, settings.format_zeit || 'H:i');
+            felder[1].textContent = formatDatum(now, settings.format_datum || 'd.m.Y');
+        }
+
+        function zeigeEnde(seitMs) {
+            if (settings.countdown_ende === 'uhr' || endtext === '') { zeigeUhr(); return; }
+            if (phase !== 'ende') { baue('ende', [div('tm-cd-endtext', endtext)]); }
+            var feuer = settings.countdown_ende === 'feuerwerk' && seitMs < FEUERWERK_MS;
+            if (feuer && !stoppeFeuerwerk) {
+                stoppeFeuerwerk = starteFeuerwerk(el, inhaltEl);
+            } else if (!feuer && stoppeFeuerwerk) {
+                stoppeFeuerwerk(); stoppeFeuerwerk = null;
+            }
+        }
+
+        function zeigeRest(sek) {
+            var kopf = titel !== '' ? [div('tm-cd-titel', titel)] : [];
+            var t = Math.floor(sek / 86400), h = Math.floor(sek / 3600) % 24;
+            var m = Math.floor(sek / 60) % 60, s = sek % 60;
+
+            if (zeile) {
+                var np = t > 0 ? 'zeile-tage' : 'zeile';
+                if (phase !== np) {
+                    felder = [div('tm-cd-zeile'), div('tm-cd-zeile')];
+                    baue(np, kopf.concat(t > 0 ? felder : [felder[1]]));
+                }
+                felder[0].textContent = t + (t === 1 ? ' Tag' : ' Tage');
+                felder[1].textContent = pad(h) + ':' + pad(m) + ':' + pad(s);
+                return;
+            }
+
+            if (sek <= 10) {
+                if (phase !== 'finale') { felder = [div('tm-cd-finale')]; baue('finale', felder); }
+                felder[0].textContent = String(sek);
+                return;
+            }
+
+            var werte = [[pad(h), h === 1 ? 'Stunde' : 'Stunden'], [pad(m), m === 1 ? 'Minute' : 'Minuten'],
+                         [pad(s), s === 1 ? 'Sekunde' : 'Sekunden']];
+            if (t > 0) { werte.unshift([String(t), t === 1 ? 'Tag' : 'Tage']); }
+
+            var p = 'bloecke' + werte.length;
+            if (phase !== p) {
+                var reihe = div('tm-cd-bloecke');
+                felder = werte.map(function () {
+                    var block = div('tm-cd-block'), z = div('tm-cd-zahl'), e = div('tm-cd-einheit');
+                    block.appendChild(z); block.appendChild(e); reihe.appendChild(block);
+                    return [z, e];
+                });
+                baue(p, kopf.concat([reihe]));
+            }
+            werte.forEach(function (w, i) {
+                felder[i][0].textContent = w[0];
+                felder[i][1].textContent = w[1];
+            });
+        }
+
+        function tick() {
+            if (isNaN(ziel)) {
+                baue('fehler', [div('tm-cd-titel', 'Countdown: kein Zielzeitpunkt eingestellt')]);
+                return;
+            }
+            var restMs = ziel - jetzt();
+            if (restMs > 0) { zeigeRest(Math.ceil(restMs / 1000)); } else { zeigeEnde(-restMs); }
+            // Auf den nächsten Sekundenwechsel zielen, damit keine Zahl übersprungen wird
+            var bisWechsel = restMs > 0 ? (restMs % 1000 || 1000) : 1000 - (-restMs % 1000);
+            timer = setTimeout(tick, bisWechsel + 5);
+        }
+        tick();
+
+        return function () {
+            clearTimeout(timer);
+            if (stoppeFeuerwerk) { stoppeFeuerwerk(); stoppeFeuerwerk = null; }
+        };
+    }
+
     window.TanzschuleModule.uhrzeit = {
         getSlides: function (settings, inhalte, fertig) {
             settings = settings || {};
 
+            var countdown  = String(settings.darstellung || '').indexOf('countdown_') === 0;
             var analog     = settings.darstellung === 'analog';
             var zeigeDatum = settings.zeige_datum !== false;
             var bgDatei    = String(settings.hintergrund_bild || '').trim();
@@ -92,11 +261,12 @@
             var uploadsBase = (window.UPLOADS_URL || 'https://screen.tcpayer.de/uploads') + '/';
 
             var el = document.createElement('div');
-            el.className = 'tm-modul-uhrzeit' + (analog ? ' tm-uhr--analog' : '');
+            el.className = 'tm-modul-uhrzeit' + (analog ? ' tm-uhr--analog' : '')
+                + (countdown ? ' tm-uhr--countdown' : '');
             el.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;'
                 + 'display:flex;align-items:center;justify-content:center;';
 
-            var innenHtml = analog
+            var innenHtml = countdown ? '' : analog
                 ? baueZifferblatt() + (zeigeDatum ? '<div class="tm-uhrzeit-datum"></div>' : '')
                 : '<div class="tm-uhrzeit-zeit"></div>'
                     + (zeigeDatum ? '<div class="tm-uhrzeit-datum"></div>' : '');
@@ -108,6 +278,17 @@
                     + innenHtml + '</div>';
             } else {
                 el.innerHTML = '<div class="tm-uhr-inhalt">' + innenHtml + '</div>';
+            }
+
+            var dauerSek = (settings.anzeige_dauer_sek > 0) ? settings.anzeige_dauer_sek : 30;
+
+            if (countdown) {
+                fertig([{
+                    el:       el,
+                    dauerSek: dauerSek,
+                    destroy:  starteCountdown(el, el.querySelector('.tm-uhr-inhalt'), settings)
+                }]);
+                return;
             }
 
             var zeitEl   = el.querySelector('.tm-uhrzeit-zeit');
@@ -138,7 +319,7 @@
 
             fertig([{
                 el:       el,
-                dauerSek: (settings.anzeige_dauer_sek > 0) ? settings.anzeige_dauer_sek : 30,
+                dauerSek: dauerSek,
                 destroy:  function () { clearInterval(interval); }
             }]);
         }

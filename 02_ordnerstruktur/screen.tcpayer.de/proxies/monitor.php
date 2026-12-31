@@ -14,6 +14,7 @@
  *   playlists     array          alle aktiven Playlists der höchsten Priorität,
  *                                inkl. dauer_sek; das Frontend rotiert durch sie
  *   ticker        array          gemischte Textzeilen aller aktiven Ticker
+ *   server_zeit   int            Serverzeit in ms (Epoch), Basis für den Countdown
  *
  * Zeitplan-Logik: zentral in Monitor::aktuellePlaylistFuer() /
  * Monitor::aktiveTickerFuer() (includes/Monitor.php) — EINZIGE
@@ -156,6 +157,7 @@ proxy_json_exit([
     'monitor_name' => $monitor['name'],
     'header_text'  => $monitor['header_text'] ?? '',
     'reload_at'    => $monitor['reload_at'] ?? null,
+    'server_zeit'  => (int)round(microtime(true) * 1000),
     'playlists'    => $playlistsData,
     'ticker'       => $tickerEintraege,
 ]);

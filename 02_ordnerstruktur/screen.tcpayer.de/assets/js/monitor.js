@@ -36,6 +36,25 @@
         return window.location.hostname;
     }
 
+    // ── Serverzeit ───────────────────────────────────────────────────────────
+    // Geräteuhren (v.a. Google TV) gehen teils falsch. proxies/monitor.php
+    // liefert deshalb bei jedem Poll die Serverzeit mit; dazwischen zählt
+    // performance.now() weiter, das von der Geräteuhr unabhängig ist.
+
+    var _zeitBasisMs = null;   // Serverzeit im Moment _zeitPerf
+    var _zeitPerf    = 0;
+
+    function setzeServerzeit(ms, perf) {
+        if (!(ms > 0)) { return; }
+        _zeitBasisMs = ms;
+        _zeitPerf    = (typeof perf === 'number') ? perf : performance.now();
+    }
+
+    /** Aktuelle Zeit in ms laut Server; ohne Serverzeit die Geräteuhr. */
+    function jetzt() {
+        return _zeitBasisMs === null ? Date.now() : _zeitBasisMs + (performance.now() - _zeitPerf);
+    }
+
     // ── Modul-Cleanup ────────────────────────────────────────────────────────
 
     var _rotationTimeouts  = [];
@@ -781,9 +800,18 @@
     function fetchUndRender(subdomain) {
         var url = BACKEND + '/proxies/monitor.php?subdomain=' + encodeURIComponent(subdomain);
 
+        var gesendet = performance.now();
+        var empfangen = gesendet;
+
         fetch(url, { cache: 'no-store' })
-            .then(function (r) { return r.json(); })
+            .then(function (r) { empfangen = performance.now(); return r.json(); })
             .then(function (data) {
+                // Laufzeit zur Hälfte anrechnen. Sehr langsame Antworten sind zu
+                // ungenau und ersetzen eine vorhandene Zeitbasis nicht.
+                if (_zeitBasisMs === null || empfangen - gesendet < 3000) {
+                    setzeServerzeit(data.server_zeit, (gesendet + empfangen) / 2);
+                }
+
                 var newReloadAt = data.reload_at || null;
                 if (_lastReloadAt !== null && newReloadAt !== null && newReloadAt !== _lastReloadAt) {
                     location.reload();
@@ -817,7 +845,9 @@
     // wird nur die Engine bereitgestellt — kein Monitor-Betrieb (kein Polling).
 
     window.TanzschuleEngine = {
-        renderSpalten: renderSpalten
+        renderSpalten:   renderSpalten,
+        jetzt:           jetzt,
+        setzeServerzeit: setzeServerzeit
     };
 
     if (window.TM_ENGINE_ONLY === true) {

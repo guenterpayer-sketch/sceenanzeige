@@ -1,6 +1,6 @@
 {
   "id": "uhrzeit",
-  "label": "Uhrzeit & Datum",
+  "label": "Uhrzeit, Datum & Countdown",
   "icon": "clock",
   "has_proxy": false,
   "has_inhalte": false,
@@ -24,8 +24,77 @@
         {
           "value": "analog",
           "label": "Analog (Zifferblatt)"
+        },
+        {
+          "value": "countdown_bloecke",
+          "label": "Countdown – Blöcke, letzte 10 Sekunden als große Zahl"
+        },
+        {
+          "value": "countdown_zeile",
+          "label": "Countdown – schlicht, wie die Digitaluhr"
         }
       ]
+    },
+    {
+      "key": "countdown_ziel",
+      "type": "datetime",
+      "label": "Zielzeitpunkt (Datum + Uhrzeit, deutsche Zeit)",
+      "nur_bei": {
+        "darstellung": [
+          "countdown_bloecke",
+          "countdown_zeile"
+        ]
+      }
+    },
+    {
+      "key": "countdown_titel",
+      "type": "text",
+      "label": "Überschrift über dem Countdown (leer = keine)",
+      "default": "",
+      "nur_bei": {
+        "darstellung": [
+          "countdown_bloecke",
+          "countdown_zeile"
+        ]
+      }
+    },
+    {
+      "key": "countdown_ende",
+      "type": "select",
+      "label": "Anzeige, wenn null erreicht ist",
+      "default": "text",
+      "options": [
+        {
+          "value": "feuerwerk",
+          "label": "Text + Feuerwerk (Feuerwerk läuft 10 Minuten, Text bleibt)"
+        },
+        {
+          "value": "text",
+          "label": "Nur Text"
+        },
+        {
+          "value": "uhr",
+          "label": "Normale Uhr"
+        }
+      ],
+      "nur_bei": {
+        "darstellung": [
+          "countdown_bloecke",
+          "countdown_zeile"
+        ]
+      }
+    },
+    {
+      "key": "countdown_endtext",
+      "type": "text",
+      "label": "Text, wenn null erreicht ist (leer = es erscheint die normale Uhr)",
+      "default": "",
+      "nur_bei": {
+        "darstellung": [
+          "countdown_bloecke",
+          "countdown_zeile"
+        ]
+      }
     },
     {
       "key": "zeige_datum",
