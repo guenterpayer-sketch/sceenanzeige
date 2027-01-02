@@ -89,13 +89,6 @@ if ($aktion === 'speichern') {
     if ($datumVon > $datumBis) {
         fehler('Das Von-Datum muss vor (oder gleich) dem Bis-Datum liegen.');
     }
-    // Archivierte Playlists dürfen nicht (wieder) in die Zukunft geplant
-    // werden — z.B. durch Verschieben eines alten Termins. Sonst liefe eine
-    // Playlist, die in der Übersicht unsichtbar ist (Schritt 36).
-    $plDaten = Playlist::find($playlistId);
-    if (!empty($plDaten['archiviert']) && $datumBis >= date('Y-m-d')) {
-        fehler('Die Playlist „' . $plDaten['name'] . '" ist archiviert. Bitte erst unter Playlists → Archiv wiederherstellen.');
-    }
 
     $von = (string)($_POST['von'] ?? '');
     $bis = (string)($_POST['bis'] ?? '');
@@ -106,9 +99,22 @@ if ($aktion === 'speichern') {
         if (!preg_match('/^\d{2}:\d{2}$/', $von) || !preg_match('/^\d{2}:\d{2}$/', $bis)) {
             fehler('Ungültige Uhrzeit.');
         }
-        if ($von >= $bis) {
-            fehler('Die Von-Uhrzeit muss vor der Bis-Uhrzeit liegen.');
+        if ($von === $bis) {
+            fehler('Von- und Bis-Uhrzeit dürfen nicht gleich sein.');
         }
+        // bis < von = durchgehender Block über Mitternacht (datum_von/von →
+        // datum_bis/bis). Nur ein Datum angegeben → endet am Folgetag.
+        if ($von > $bis && $datumVon === $datumBis) {
+            $datumBis = (new DateTimeImmutable($datumBis))->modify('+1 day')->format('Y-m-d');
+        }
+    }
+
+    // Archivierte Playlists dürfen nicht (wieder) in die Zukunft geplant
+    // werden — z.B. durch Verschieben eines alten Termins. Sonst liefe eine
+    // Playlist, die in der Übersicht unsichtbar ist (Schritt 36).
+    $plDaten = Playlist::find($playlistId);
+    if (!empty($plDaten['archiviert']) && $datumBis >= date('Y-m-d')) {
+        fehler('Die Playlist „' . $plDaten['name'] . '" ist archiviert. Bitte erst unter Playlists → Archiv wiederherstellen.');
     }
 
     $prio  = max(0, (int)($_POST['prio'] ?? 1));
