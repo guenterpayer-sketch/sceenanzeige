@@ -89,14 +89,30 @@
                     prioFeld +
                     dauerFeld +
                 '</div>' +
+                '<span class="adm-zr-folgetag" hidden>endet am Folgetag</span>' +
             '</div>';
+        zeigeFolgetag(zeile);
         return zeile;
+    }
+
+    // bis < von = über Mitternacht: läuft ab dem angehakten Tag bis zum Folgetag
+    function istNacht(e) { return !!e.von && !!e.bis && e.von > e.bis; }
+    function zeitText(e) { return e.von + '–' + e.bis + (istNacht(e) ? ' (+1 Tag)' : ''); }
+    function zeigeFolgetag(zeile) {
+        zeile.querySelector('.adm-zr-folgetag').hidden = !istNacht({
+            von: zeile.querySelector('[data-feld="von"]').value,
+            bis: zeile.querySelector('[data-feld="bis"]').value
+        });
     }
 
     function bindeListe(liste, hinzuBtn) {
         function neueZeile(data) { liste.appendChild(baueZeile(liste, data)); }
         if (hinzuBtn) { hinzuBtn.addEventListener('click', function () { neueZeile({}); guard.markiere(); }); }
 
+        liste.addEventListener('input', function (e) {
+            var zeile = e.target.closest('.adm-zeitregel');
+            if (zeile) { zeigeFolgetag(zeile); }
+        });
         liste.addEventListener('click', function (e) {
             var zeile = e.target.closest('.adm-zeitregel');
             if (!zeile) { return; }
@@ -237,6 +253,7 @@
             );
             if (!tage.length) { return; }
             out.push({
+                zid:         z.getAttribute('data-zeit-id'),
                 playlist_id: pid,
                 tage:        tage,
                 von:         z.querySelector('[data-feld="von"]').value || '',
@@ -310,28 +327,50 @@
         eintraege.forEach(function (e) {
             if (!e.von || !e.bis) { return; }
             var vMin = zeitZuMin(e.von), bMin = zeitZuMin(e.bis);
-            if (vMin == null || bMin == null || bMin <= vMin) { return; }
+            if (vMin == null || bMin == null || bMin === vMin) { return; }
             var pl   = itemName('playlist', e.playlist_id);
             var name = pl ? pl.name : '?';
             var farbe = playlistFarbe(name);
-            var vClamp = Math.max(vMin, startMin), bClamp = Math.min(bMin, endMin);
-            if (bClamp <= vClamp) { return; }
-            var topPx = (vClamp - startMin) / 60 * KAL_ROW_H;
-            var hPx   = (bClamp - vClamp) / 60 * KAL_ROW_H;
+            // Abschnitte je Tagesspalte; über Mitternacht = zwei Stück (So → Mo)
+            var nacht = istNacht(e), abschnitte = [];
             e.tage.forEach(function (tag) {
-                var col = gridEl.querySelector('.adm-kal-tag[data-tag="' + tag + '"]');
+                abschnitte.push({ spalte: tag, tag: tag, von: vMin, bis: nacht ? 24 * 60 : bMin });
+                if (nacht) { abschnitte.push({ spalte: tag % 7 + 1, tag: tag, von: 0, bis: bMin, rest: true }); }
+            });
+            abschnitte.forEach(function (a) {
+                var vClamp = Math.max(a.von, startMin), bClamp = Math.min(a.bis, endMin);
+                if (bClamp <= vClamp) { return; }
+                var col = gridEl.querySelector('.adm-kal-tag[data-tag="' + a.spalte + '"]');
                 if (!col) { return; }
                 var b = document.createElement('div');
-                b.className = 'adm-kal-block';
-                b.style.top = topPx + 'px';
-                b.style.height = hPx + 'px';
+                b.className = 'adm-kal-block adm-kal-block--interaktiv'
+                    + (a.rest ? ' adm-kal-block--fortsetzung' : '');
+                b.setAttribute('data-zeit-id', e.zid);
+                b.setAttribute('data-tag', a.tag);
+                b.setAttribute('data-prio', String(e.prio));
+                b.style.top = ((vClamp - startMin) / 60 * KAL_ROW_H) + 'px';
+                b.style.height = ((bClamp - vClamp) / 60 * KAL_ROW_H) + 'px';
                 b.style.background = farbe;
                 b.style.zIndex = String(10 + e.prio);
                 b.innerHTML = '<span class="adm-kal-block-titel">' + escapeHtml(name) + '</span>'
-                    + '<span class="adm-kal-block-meta">' + e.von + '–' + e.bis
+                    + '<span class="adm-kal-block-meta">' + (a.rest ? '↳ ' : '') + zeitText(e)
                     + (e.prio ? ' · P' + e.prio : '')
                     + (pl && !pl.aktiv ? ' · pausiert' : '') + '</span>';
-                b.title = name + ' · ' + e.von + '–' + e.bis + (e.prio ? ' · Priorität ' + e.prio : '');
+                b.title = name + ' · ' + zeitText(e) + (e.prio ? ' · Priorität ' + e.prio : '');
+                // Ziehen nur am Abschnitt mit dem Beginn; das Ende einer Nacht
+                // liegt außerhalb der Spalte und wird im Dialog geändert.
+                if (!a.rest) {
+                    if (!nacht) {
+                        var h = document.createElement('div');
+                        h.className = 'adm-kal-block-resize';
+                        h.title = 'Ende ziehen';
+                        b.appendChild(h);
+                    }
+                    var ho = document.createElement('div');
+                    ho.className = 'adm-kal-block-resize-oben';
+                    ho.title = 'Beginn ziehen';
+                    b.appendChild(ho);
+                }
                 col.appendChild(b);
             });
         });
@@ -395,6 +434,7 @@
         if (patch.tage !== undefined) { setzeZeileTage(z, patch.tage); }
         if (patch.von  !== undefined) { z.querySelector('[data-feld="von"]').value = patch.von; }
         if (patch.bis  !== undefined) { z.querySelector('[data-feld="bis"]').value = patch.bis; }
+        zeigeFolgetag(z);
         if (patch.prio !== undefined) {
             var pf = z.querySelector('[data-feld="prio"]'); if (pf) { pf.value = patch.prio; }
         }
@@ -432,42 +472,15 @@
         rendereKalender();
     }
 
-    // Die vom Etappe-A-Rendering erzeugten Blöcke bekommen zeit-id + Tag als data-attrs.
-    // Dafür wickele ich rendereKalender ein und ergänze nach dem Aufbau.
+    // rendereKalender eingewickelt: zeit-ids vorher sicherstellen, danach ergänzen.
     var _renderOriginal = rendereKalender;
     rendereKalender = function () {
         stelleZeitIdsSicher();
         _renderOriginal();
-        // Jetzt: Blöcke mit zeit-id verknüpfen, Klick-Zonen aktivieren,
-        // Resize-Handles anhängen, Fallback-Chips klickbar machen.
+        // Zeit-Blöcke tragen ihre zeit-id schon aus dem Rendering; hier
+        // folgen Lanes, Legende und die Verknüpfung der Ganztags-Blöcke.
         var eintraege = leseEintraegeAusDomMitId();
         var gridEl    = document.getElementById('pl-kalender-grid');
-
-        // Blöcke im Grid — pro Tag der passende Kalender-Block
-        eintraege.forEach(function (e) {
-            if (!e.von || !e.bis) { return; }
-            e.tage.forEach(function (tag) {
-                var col = gridEl.querySelector('.adm-kal-tag[data-tag="' + tag + '"]');
-                if (!col) { return; }
-                // Nimm den letzten noch ungebundenen Block in dieser Spalte,
-                // der zu unseren Top/Height passt — einfacher: alle Blöcke ohne
-                // data-zeit-id nach Reihenfolge auffüllen.
-                var kandidat = col.querySelector('.adm-kal-block:not([data-zeit-id])');
-                if (!kandidat) { return; }
-                kandidat.setAttribute('data-zeit-id', e.zid);
-                kandidat.setAttribute('data-tag', tag);
-                kandidat.setAttribute('data-prio', String(e.prio));
-                kandidat.classList.add('adm-kal-block--interaktiv');
-                var handle = document.createElement('div');
-                handle.className = 'adm-kal-block-resize';
-                handle.title = 'Ende ziehen';
-                kandidat.appendChild(handle);
-                var handleOben = document.createElement('div');
-                handleOben.className = 'adm-kal-block-resize-oben';
-                handleOben.title = 'Beginn ziehen';
-                kandidat.appendChild(handleOben);
-            });
-        });
 
         // Etappe C: Überlappende Blöcke nebeneinander statt übereinander
         verteileLanes(gridEl);
@@ -592,6 +605,7 @@
         bis:       document.getElementById('zd-bis'),
         prio:      document.getElementById('zd-prio'),
         dauer:     document.getElementById('zd-dauer'),
+        klartext:  document.getElementById('zd-klartext'),
         loeschen:  document.getElementById('zd-loeschen'),
         duplizieren: document.getElementById('zd-duplizieren'),
         abbrechen: document.getElementById('zd-abbrechen'),
@@ -629,6 +643,19 @@
         zd.von.disabled = zd.bis.disabled = zdState.ganztags;
         zd.loeschen.hidden = !zdState.zid;
         zd.duplizieren.hidden = !zdState.zid;
+        zdKlartext();
+    }
+    function zdKlartext() {
+        var s = zdState, text = '';
+        if (!s.ganztags && istNacht(s)) {
+            var name = function (t) { return TAGE[(t - 1) % 7][1]; };
+            text = 'Endet am Folgetag: ' + (s.tage.length
+                ? s.tage.map(function (t) {
+                    return name(t) + ' ' + s.von + ' – ' + name(t + 1) + ' ' + s.bis;
+                }).join(', ')
+                : s.von + ' bis ' + s.bis + ' Uhr');
+        }
+        zd.klartext.textContent = text;
     }
 
     function zdOeffnen(daten) {
@@ -670,7 +697,7 @@
         zdBefuelle();
     });
     ['von', 'bis'].forEach(function (k) {
-        zd[k].addEventListener('input', function () { zdState[k] = zd[k].value; });
+        zd[k].addEventListener('input', function () { zdState[k] = zd[k].value; zdKlartext(); });
     });
     zd.prio.addEventListener('input',  function () { zdState.prio  = parseInt(zd.prio.value, 10) || 0; });
     zd.dauer.addEventListener('input', function () { zdState.dauer = parseInt(zd.dauer.value, 10) || 300; });
@@ -706,7 +733,7 @@
         if (!zdState.tage.length) { admMeldung('Bitte mindestens einen Wochentag wählen.'); return; }
         if (!zdState.ganztags) {
             if (!zdState.von || !zdState.bis) { admMeldung('Bitte Von- und Bis-Uhrzeit angeben oder „Ganztags" wählen.'); return; }
-            if (zdState.von >= zdState.bis)   { admMeldung('„Von" muss vor „Bis" liegen.'); return; }
+            if (zdState.von === zdState.bis)  { admMeldung('„Von" und „Bis" dürfen nicht gleich sein.'); return; }
         }
         var patch = {
             playlist_id: zdState.playlist_id,
@@ -729,7 +756,8 @@
     var gridEl = document.getElementById('pl-kalender-grid');
 
     function snap15Min(minGesamt) { return Math.round(minGesamt / 15) * 15; }
-    function minZuHhmm(m) {
+    function minZuHhmm(m) { // ab 24:00 = Folgetag (»bis 00:00« = bis Mitternacht)
+        m = m % 1440;
         var h = Math.floor(m / 60), mm = m % 60;
         return String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
     }
@@ -751,7 +779,8 @@
         if (!eintrag) { return; }
         drag = {
             zid: zid,
-            kind: handle ? 'resize' : (handleOben ? 'resize-oben' : 'move'),
+            kind: block.classList.contains('adm-kal-block--fortsetzung') ? 'fest'
+                : handle ? 'resize' : (handleOben ? 'resize-oben' : 'move'),
             startY: e.clientY,
             startX: e.clientX,
             urVon: eintrag.von, urBis: eintrag.bis,
@@ -771,6 +800,7 @@
         drag.dy = e.clientY - drag.startY;
         drag.dx = e.clientX - drag.startX;
         if (Math.abs(drag.dy) >= DRAG_SCHWELLE || Math.abs(drag.dx) >= DRAG_SCHWELLE) { drag.bewegt = true; }
+        if (drag.kind === 'fest') { return; } // Rest einer Nacht: nur anklickbar
         // Live-Preview (nur visuell; echte Werte in mouseup)
         if (drag.kind === 'move') {
             drag.blockEl.style.transform = 'translate(' + drag.dx + 'px,' + drag.dy + 'px)';
@@ -792,7 +822,8 @@
         d.blockEl.style.height = d.origHeight + 'px';
 
         // Nicht bewegt → Klick → Detail-Dialog öffnen
-        if (!d.bewegt) {
+        if (!d.bewegt || d.kind === 'fest') {
+            _suppressClickUntil = Date.now() + 300;
             var e0 = leseZeile(d.zid);
             if (e0) {
                 zdOeffnen({
@@ -812,10 +843,11 @@
         if (!eintrag) { return; }
         var vonMinAlt = zeitZuMin(d.urVon), bisMinAlt = zeitZuMin(d.urBis);
         if (vonMinAlt == null || bisMinAlt == null) { refreshKalender(); return; }
+        var nacht = bisMinAlt < vonMinAlt;
         if (d.kind === 'move') {
             var deltaMin = snap15Min(d.dy / KAL_ROW_H * 60);
-            var laenge = bisMinAlt - vonMinAlt;
-            var vonMin = Math.max(0, Math.min(24 * 60 - laenge, vonMinAlt + deltaMin));
+            var laenge = bisMinAlt - vonMinAlt + (nacht ? 1440 : 0);
+            var vonMin = Math.max(0, Math.min(24 * 60 - 15, vonMinAlt + deltaMin));
             var patch = { von: minZuHhmm(vonMin), bis: minZuHhmm(vonMin + laenge) };
             // Quer gezogen? → nur den gezogenen Wochentag tauschen, die
             // übrigen Tage des Eintrags bleiben unverändert.
@@ -836,7 +868,9 @@
             schreibeZeile(d.zid, { bis: minZuHhmm(bisMin) });
         } else { // resize-oben: Startzeit ändern, Ende bleibt
             var deltaMinO = snap15Min(d.dy / KAL_ROW_H * 60);
-            var vonMinNeu = Math.min(bisMinAlt - 15, Math.max(0, vonMinAlt + deltaMinO));
+            var vonMinNeu = nacht
+                ? Math.min(24 * 60 - 15, Math.max(bisMinAlt + 15, vonMinAlt + deltaMinO))
+                : Math.min(bisMinAlt - 15, Math.max(0, vonMinAlt + deltaMinO));
             schreibeZeile(d.zid, { von: minZuHhmm(vonMinNeu) });
         }
         refreshKalender();

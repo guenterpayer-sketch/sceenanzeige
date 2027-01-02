@@ -154,10 +154,43 @@ final class Monitor
     //   - Wochentag ISO 1=Mo…7=So via FIND_IN_SET (Spalte wochentage="1,2,5")
     //   - Uhrzeit im Fenster ODER von/bis beide NULL (= Fallback/dauerhaft/
     //     ganztags), gilt auf beiden Ebenen gleich
+    //   - Über Mitternacht (bis < von, z.B. 20:00–01:00):
+    //       Regelbetrieb/Ticker: läuft ab dem angehakten Wochentag bis zum
+    //         Folgetag (Sa 20:00–01:00 endet So 01:00)
+    //       Termine: EIN durchgehender Block datum_von/von → datum_bis/bis
+    //     bis > von heißt dagegen „täglich in diesem Fenster".
     //   - Playlist: nur aktive; höchste Priorität gewinnt, bei Gleichstand
     //     bleiben alle (das Frontend rotiert durch sie)
     //   - Ticker: nur aktive; ALLE passenden, KEINE Priorität (Mischung)
     // ------------------------------------------------------------------
+
+    /**
+     * „Zeile z gilt jetzt" für monitor_zeitplan UND ticker_zeitplan.
+     * Letzter Zweig: über Mitternacht laufender Eintrag, der GESTERN begann.
+     * Jeder Platzhalter nur einmal (EMULATE_PREPARES=false).
+     */
+    private const SQL_WOCHENFENSTER =
+        '(
+            (FIND_IN_SET(:wf_heute, z.wochentage) > 0 AND (
+                  (z.von_uhrzeit IS NULL AND z.bis_uhrzeit IS NULL)
+               OR (z.von_uhrzeit <= z.bis_uhrzeit AND :wf_t1 >= z.von_uhrzeit AND :wf_t2 <= z.bis_uhrzeit)
+               OR (z.von_uhrzeit >  z.bis_uhrzeit AND :wf_t3 >= z.von_uhrzeit)
+            ))
+            OR (FIND_IN_SET(:wf_gestern, z.wochentage) > 0
+                AND z.von_uhrzeit > z.bis_uhrzeit AND :wf_t4 < z.bis_uhrzeit)
+        )';
+
+    /** Parameter zu SQL_WOCHENFENSTER. */
+    private static function wochenfensterParameter(DateTimeImmutable $zeit): array
+    {
+        $uhr = $zeit->format('H:i:s');
+        $tag = (int)$zeit->format('N');
+        return [
+            ':wf_heute'   => (string)$tag,
+            ':wf_gestern' => (string)($tag === 1 ? 7 : $tag - 1),
+            ':wf_t1' => $uhr, ':wf_t2' => $uhr, ':wf_t3' => $uhr, ':wf_t4' => $uhr,
+        ];
+    }
 
     /**
      * Liefert die JETZT gültigen Playlist-Einträge des Monitors — Kalender-
@@ -185,19 +218,10 @@ final class Monitor
              FROM monitor_zeitplan z
              JOIN playlists p ON p.id = z.playlist_id AND p.aktiv = 1
              WHERE z.monitor_id = :mid
-               AND FIND_IN_SET(:tag, z.wochentage) > 0
-               AND (
-                     (z.von_uhrzeit IS NULL AND z.bis_uhrzeit IS NULL)
-                  OR (:zeit_von >= z.von_uhrzeit AND :zeit_bis <= z.bis_uhrzeit)
-               )
+               AND ' . self::SQL_WOCHENFENSTER . '
              ORDER BY z.prioritaet DESC'
         );
-        $stmt->execute([
-            ':mid'      => $monitorId,
-            ':tag'      => $zeit->format('N'),
-            ':zeit_von' => $zeit->format('H:i:s'),
-            ':zeit_bis' => $zeit->format('H:i:s'),
-        ]);
+        $stmt->execute([':mid' => $monitorId] + self::wochenfensterParameter($zeit));
         return self::nurHoechstePrioritaet($stmt->fetchAll());
     }
 
@@ -219,7 +243,11 @@ final class Monitor
                    AND :datum BETWEEN t.datum_von AND t.datum_bis
                    AND (
                          (t.von_uhrzeit IS NULL AND t.bis_uhrzeit IS NULL)
-                      OR (:zeit_von >= t.von_uhrzeit AND :zeit_bis <= t.bis_uhrzeit)
+                      OR (t.von_uhrzeit <= t.bis_uhrzeit
+                          AND :zeit_von >= t.von_uhrzeit AND :zeit_bis <= t.bis_uhrzeit)
+                      OR (t.von_uhrzeit > t.bis_uhrzeit
+                          AND :jetzt_von >= TIMESTAMP(t.datum_von, t.von_uhrzeit)
+                          AND :jetzt_bis <  TIMESTAMP(t.datum_bis, t.bis_uhrzeit))
                    )
                  ORDER BY t.prioritaet DESC'
             );
@@ -228,6 +256,8 @@ final class Monitor
                 ':datum'    => $zeit->format('Y-m-d'),
                 ':zeit_von' => $zeit->format('H:i:s'),
                 ':zeit_bis' => $zeit->format('H:i:s'),
+                ':jetzt_von' => $zeit->format('Y-m-d H:i:s'),
+                ':jetzt_bis' => $zeit->format('Y-m-d H:i:s'),
             ]);
             return $stmt->fetchAll();
         } catch (PDOException $e) {
@@ -345,93 +375,76 @@ final class Monitor
              FROM ticker_zeitplan z
              JOIN ticker_playlists tp ON tp.id = z.ticker_playlist_id AND tp.aktiv = 1
              WHERE z.monitor_id = :mid
-               AND FIND_IN_SET(:tag, z.wochentage) > 0
-               AND (
-                     (z.von_uhrzeit IS NULL AND z.bis_uhrzeit IS NULL)
-                  OR (:t_von >= z.von_uhrzeit AND :t_bis <= z.bis_uhrzeit)
-               )
+               AND ' . self::SQL_WOCHENFENSTER . '
              ORDER BY tp.name'
         );
-        $stmt->execute([
-            ':mid'   => $monitorId,
-            ':tag'   => $zeit->format('N'),
-            ':t_von' => $zeit->format('H:i:s'),
-            ':t_bis' => $zeit->format('H:i:s'),
-        ]);
+        $stmt->execute([':mid' => $monitorId] + self::wochenfensterParameter($zeit));
         return $stmt->fetchAll();
     }
 
     /**
-     * Nächste Uhrzeit HEUTE (Format "HH:MM"), zu der sich die
-     * Playlist-Auswahl dieses Monitors ändern kann: kleinstes
-     * von_uhrzeit/bis_uhrzeit aller heutigen Einträge (aktive Playlists,
-     * Regelbetrieb UND Kalender-Termine), das noch in der Zukunft liegt.
-     * NULL wenn keins.
+     * Nächste Uhrzeit (Format "HH:MM"), zu der sich die Playlist-Auswahl
+     * dieses Monitors ändern kann: nächste Fenstergrenze der heutigen Einträge
+     * (aktive Playlists, Regelbetrieb UND Kalender-Termine). Läuft ein Eintrag
+     * über Mitternacht, zählt sein Ende am Folgetag mit. NULL wenn keins.
      */
     public static function naechsterWechselFuer(int $monitorId, ?DateTimeImmutable $zeit = null): ?string
     {
         $zeit ??= new DateTimeImmutable('now');
-        $stmt = get_pdo()->prepare(
-            'SELECT MIN(x.t) FROM (
-                SELECT z.von_uhrzeit AS t
-                 FROM monitor_zeitplan z
-                 JOIN playlists p ON p.id = z.playlist_id AND p.aktiv = 1
-                 WHERE z.monitor_id = :mid1 AND FIND_IN_SET(:tag1, z.wochentage) > 0
-                   AND z.von_uhrzeit IS NOT NULL
-                UNION ALL
-                SELECT z.bis_uhrzeit
-                 FROM monitor_zeitplan z
-                 JOIN playlists p ON p.id = z.playlist_id AND p.aktiv = 1
-                 WHERE z.monitor_id = :mid2 AND FIND_IN_SET(:tag2, z.wochentage) > 0
-                   AND z.bis_uhrzeit IS NOT NULL
-             ) x
-             WHERE x.t > :uhr'
-        );
-        $stmt->execute([
-            ':mid1' => $monitorId,
-            ':mid2' => $monitorId,
-            ':tag1' => $zeit->format('N'),
-            ':tag2' => $zeit->format('N'),
-            ':uhr'  => $zeit->format('H:i:s'),
-        ]);
-        $t = $stmt->fetchColumn();
-        $kandidat = ($t !== false && $t !== null) ? (string)$t : null;
+        $heute    = $zeit->format('Y-m-d');
+        $morgen   = $zeit->modify('+1 day')->format('Y-m-d');
+        $tag      = $zeit->format('N');
+        $gestern  = $tag === '1' ? '7' : (string)((int)$tag - 1);
+        // Grenzen als "0HH:MM:SS" (heute) bzw. "1HH:MM:SS" (morgen) — als Text vergleichbar
+        $grenzen = [];
 
-        // Kalender-Termine, die heute gelten: deren Fenstergrenzen zählen mit.
+        $stmt = get_pdo()->prepare(
+            'SELECT z.wochentage, z.von_uhrzeit AS von, z.bis_uhrzeit AS bis
+             FROM monitor_zeitplan z
+             JOIN playlists p ON p.id = z.playlist_id AND p.aktiv = 1
+             WHERE z.monitor_id = :mid
+               AND z.von_uhrzeit IS NOT NULL AND z.bis_uhrzeit IS NOT NULL'
+        );
+        $stmt->execute([':mid' => $monitorId]);
+        foreach ($stmt->fetchAll() as $z) {
+            $tage  = explode(',', (string)$z['wochentage']);
+            $nacht = $z['von'] > $z['bis'];
+            if (in_array($tag, $tage, true)) {
+                $grenzen[] = '0' . $z['von'];
+                $grenzen[] = ($nacht ? '1' : '0') . $z['bis'];
+            }
+            if ($nacht && in_array($gestern, $tage, true)) {
+                $grenzen[] = '0' . $z['bis'];
+            }
+        }
+
         try {
             $stmt = get_pdo()->prepare(
-                'SELECT MIN(x.t) FROM (
-                    SELECT t1.von_uhrzeit AS t
-                     FROM monitor_termine t1
-                     JOIN playlists p ON p.id = t1.playlist_id AND p.aktiv = 1
-                     WHERE t1.monitor_id = :mid1 AND :dat1 BETWEEN t1.datum_von AND t1.datum_bis
-                       AND t1.von_uhrzeit IS NOT NULL
-                    UNION ALL
-                    SELECT t2.bis_uhrzeit
-                     FROM monitor_termine t2
-                     JOIN playlists p2 ON p2.id = t2.playlist_id AND p2.aktiv = 1
-                     WHERE t2.monitor_id = :mid2 AND :dat2 BETWEEN t2.datum_von AND t2.datum_bis
-                       AND t2.bis_uhrzeit IS NOT NULL
-                 ) x
-                 WHERE x.t > :uhr'
+                'SELECT t.datum_von, t.datum_bis, t.von_uhrzeit AS von, t.bis_uhrzeit AS bis
+                 FROM monitor_termine t
+                 JOIN playlists p ON p.id = t.playlist_id AND p.aktiv = 1
+                 WHERE t.monitor_id = :mid AND :datum BETWEEN t.datum_von AND t.datum_bis
+                   AND t.von_uhrzeit IS NOT NULL AND t.bis_uhrzeit IS NOT NULL'
             );
-            $stmt->execute([
-                ':mid1' => $monitorId,
-                ':mid2' => $monitorId,
-                ':dat1' => $zeit->format('Y-m-d'),
-                ':dat2' => $zeit->format('Y-m-d'),
-                ':uhr'  => $zeit->format('H:i:s'),
-            ]);
-            $tt = $stmt->fetchColumn();
-            if ($tt !== false && $tt !== null) {
-                $kandidat = ($kandidat === null || (string)$tt < $kandidat) ? (string)$tt : $kandidat;
+            $stmt->execute([':mid' => $monitorId, ':datum' => $heute]);
+            foreach ($stmt->fetchAll() as $t) {
+                if ($t['von'] <= $t['bis']) { // täglich in diesem Fenster
+                    $grenzen[] = '0' . $t['von'];
+                    $grenzen[] = '0' . $t['bis'];
+                    continue;
+                }
+                if ($t['datum_von'] === $heute)  { $grenzen[] = '0' . $t['von']; }
+                if ($t['datum_bis'] === $heute)  { $grenzen[] = '0' . $t['bis']; }
+                if ($t['datum_bis'] === $morgen) { $grenzen[] = '1' . $t['bis']; }
             }
         } catch (PDOException $e) {
             // Migration 14 noch nicht eingespielt → nur Regelbetrieb-Grenzen
             if ($e->getCode() !== '42S02') { throw $e; }
         }
 
-        return $kandidat !== null ? substr($kandidat, 0, 5) : null;
+        $jetzt   = '0' . $zeit->format('H:i:s');
+        $grenzen = array_filter($grenzen, static fn($g) => strcmp($g, $jetzt) > 0);
+        return $grenzen ? substr(min($grenzen), 1, 5) : null;
     }
 
     // ------------------------------------------------------------------
@@ -461,6 +474,7 @@ final class Monitor
      * Ersetzt den kompletten Zeitplan eines Monitors durch die übergebene Liste.
      * von/bis sind optional: leer = NULL (Eintrag läuft dauerhaft an den
      * gewählten Wochentagen, gilt als Fallback ggü. Einträgen mit Uhrzeit).
+     * bis < von = über Mitternacht, endet am Folgetag.
      *
      * @param array<int,array{playlist_id:int,wochentage:string,von?:string,bis?:string,prioritaet?:int}> $eintraege
      */

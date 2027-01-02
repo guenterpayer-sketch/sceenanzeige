@@ -95,6 +95,10 @@ admin_header('Kalender', 'wochenplan');
             öffnet ihn zum Bearbeiten, Löschen oder Duplizieren — gespeichert wird
             sofort. Termine (goldener Rand) gelten für ihr konkretes Datum und
             stechen den wöchentlichen Regelbetrieb aus.
+            <strong>Über Mitternacht</strong> (z.B. 20:00–01:00) läuft ein Termin
+            durchgehend vom Von-Datum bis zum Bis-Datum; mehrere Abende sind
+            deshalb mehrere Termine („Duplizieren" hilft). Liegt „Bis" später als
+            „Von", gilt das Zeitfenster täglich.
             Über <strong>„Regelbetrieb einblenden"</strong> lässt sich das
             Wochenmuster blass dazuschalten (bearbeiten unter
             <a href="monitore.php">Monitore → Zeitplan</a>).
@@ -141,6 +145,7 @@ admin_header('Kalender', 'wochenplan');
             <label>Priorität <input type="number" id="td-prio" step="1" min="0" value="1" style="width:5em"></label>
             <label>Dauer&nbsp;(s) <input type="number" id="td-dauer" min="10" step="10" value="300" style="width:6em"></label>
         </div>
+        <p id="td-klartext" class="adm-klartext" aria-live="polite"></p>
         <div class="adm-dialog-aktionen">
             <button type="button" id="td-loeschen" class="adm-btn adm-btn-grau" hidden>Löschen</button>
             <button type="button" id="td-duplizieren" class="adm-btn adm-btn-grau" hidden

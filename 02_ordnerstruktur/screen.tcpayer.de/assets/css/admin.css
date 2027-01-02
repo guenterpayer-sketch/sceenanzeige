@@ -1118,6 +1118,14 @@ a.adm-kachel-link:hover { background: #fbeaea; }
 }
 .adm-kal-block-resize-oben:hover { background: rgba(255,255,255,.35); }
 
+/* Rest eines Eintrags, der am Vortag begann (über Mitternacht) — nur klickbar */
+.adm-kal-block--fortsetzung { cursor: pointer; border-top: 2px dashed rgba(255,255,255,.7); }
+
+/* Klartext „wann läuft das?" in den Zeitplan-/Termin-Dialogen */
+.adm-klartext { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: #1c2733; }
+.adm-klartext:empty { display: none; }
+.adm-zr-folgetag { font-size: 12px; color: #5a6b7d; }
+
 /* Etappe C: sehr kurze Einträge (< 45 min) kompakt — nur Titel, kleine Schrift */
 .adm-kal-block--klein { padding: 1px 4px; font-size: 10px; gap: 0; }
 .adm-kal-block--klein .adm-kal-block-meta { display: none; }

@@ -59,6 +59,20 @@
         return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')
             + '-' + String(d.getDate()).padStart(2, '0');
     }
+    // Ganze Tage zwischen zwei ISO-Daten (UTC, damit Sommerzeit nicht stört)
+    function tageZwischen(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 86400000); }
+    // bis < von = über Mitternacht. Bei Terminen EIN durchgehender Block von
+    // datum_von/von bis datum_bis/bis; sonst gilt das Fenster täglich.
+    function istNacht(e) { return !!e.von && !!e.bis && e.von > e.bis; }
+    function zeitText(e, tage) {
+        return e.von + '–' + e.bis
+            + (istNacht(e) ? ' (+' + tage + (tage === 1 ? ' Tag)' : ' Tage)') : '');
+    }
+    function datumMitTag(iso) { // 'Do 31.12.'
+        var p = iso.split('-');
+        var d = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+        return TAGE[(d.getDay() + 6) % 7][1] + ' ' + datumKurz(iso);
+    }
     function datumKurz(iso) { // 'DD.MM.'
         var p = iso.split('-');
         return p[2] + '.' + p[1] + '.';
@@ -227,7 +241,7 @@
                 : datumKurz(t.datum_von) + '–' + datumKurz(t.datum_bis);
             return 'Termin: ' + t.playlist_name
                 + ' · ' + zeitraum
-                + (t.von ? ' · ' + t.von + '–' + t.bis : ' · ganztags')
+                + (t.von ? ' · ' + zeitText(t, tageZwischen(t.datum_von, t.datum_bis)) : ' · ganztags')
                 + (g.prio ? ' · Priorität ' + g.prio : '')
                 + ' · ' + g.monitore.map(monitorName).join(' · ');
         }
@@ -257,6 +271,12 @@
         Object.keys(tZeit).forEach(function (k) {
             var g = tZeit[k], t = g.t;
             var vMin = zeitZuMin(t.von), bMin = zeitZuMin(t.bis);
+            // Block über Mitternacht: je Tag nur der Abschnitt, der dort liegt
+            var nacht = istNacht(t), datum = TAG_DATEN[g.tag - 1];
+            var beginntHier = !nacht || datum === t.datum_von;
+            var endetHier   = !nacht || datum === t.datum_bis;
+            if (!beginntHier) { vMin = 0; }
+            if (!endetHier)   { bMin = 24 * 60; }
             if (vMin == null || bMin == null || bMin <= vMin) { return; }
             var vClamp = Math.max(vMin, startMin), bClamp = Math.min(bMin, endMin);
             if (bClamp <= vClamp) { return; }
@@ -265,13 +285,13 @@
             var b = terminKlickbar(g, baueBlock({
                 schicht: 'termin', gz: false,
                 titel: t.playlist_name,
-                meta: t.von + '–' + t.bis + ' · 📅'
+                meta: (beginntHier ? '' : '↳ ') + zeitText(t, tageZwischen(t.datum_von, t.datum_bis)) + ' · 📅'
                     + (g.prio ? ' · P' + g.prio : '')
                     + (t.playlist_aktiv ? '' : ' · pausiert'),
                 monsText: g.monitore.map(monitorName).join(' · '),
                 farbe: playlistFarbe(t.playlist_name),
                 titleAttr: terminTitle(g)
-            }));
+            }), beginntHier, endetHier);
             b.style.top = ((vClamp - startMin) / 60 * KAL_ROW_H) + 'px';
             b.style.height = ((bClamp - vClamp) / 60 * KAL_ROW_H) + 'px';
             // Termine über dem Regelbetrieb (der nutzt 10 + Priorität),
@@ -320,10 +340,16 @@
         var gruppen = {};
         eintraege.forEach(function (e) {
             if (!e.von || !e.bis) { return; }
+            var nacht = istNacht(e), abschnitte = [];
             e.tage.forEach(function (tag) {
-                var key = tag + '|' + e.playlist_id + '|' + e.von + '|' + e.bis;
+                abschnitte.push({ tag: tag, von: zeitZuMin(e.von), bis: nacht ? 24 * 60 : zeitZuMin(e.bis) });
+                // über Mitternacht: Rest am Folgetag (So → Mo)
+                if (nacht) { abschnitte.push({ tag: tag % 7 + 1, von: 0, bis: zeitZuMin(e.bis), rest: true }); }
+            });
+            abschnitte.forEach(function (a) {
+                var key = a.tag + '|' + (a.rest ? 'r' : '') + '|' + e.playlist_id + '|' + e.von + '|' + e.bis;
                 if (!gruppen[key]) {
-                    gruppen[key] = { tag: tag, e: e, monitore: [], prio: e.prio };
+                    gruppen[key] = { tag: a.tag, a: a, e: e, monitore: [], prio: e.prio };
                 }
                 if (gruppen[key].monitore.indexOf(e.monitor_id) === -1) {
                     gruppen[key].monitore.push(e.monitor_id);
@@ -333,7 +359,7 @@
         });
         Object.keys(gruppen).forEach(function (key) {
             var g = gruppen[key], e = g.e;
-            var vMin = zeitZuMin(e.von), bMin = zeitZuMin(e.bis);
+            var vMin = g.a.von, bMin = g.a.bis;
             if (vMin == null || bMin == null || bMin <= vMin) { return; }
             var vClamp = Math.max(vMin, startMin), bClamp = Math.min(bMin, endMin);
             if (bClamp <= vClamp) { return; }
@@ -343,12 +369,12 @@
             var b = baueBlock({
                 schicht: 'regel', gz: false,
                 titel: e.playlist_name,
-                meta: e.von + '–' + e.bis
+                meta: (g.a.rest ? '↳ ' : '') + zeitText(e, 1)
                     + (g.prio ? ' · P' + g.prio : '')
                     + (e.playlist_aktiv ? '' : ' · pausiert'),
                 monsText: mons,
                 farbe: playlistFarbe(e.playlist_name),
-                titleAttr: e.playlist_name + ' · ' + e.von + '–' + e.bis + ' (Regelbetrieb)'
+                titleAttr: e.playlist_name + ' · ' + zeitText(e, 1) + ' (Regelbetrieb)'
                     + (g.prio ? ' · Priorität ' + g.prio : '') + ' · ' + mons
             });
             b.style.top = ((vClamp - startMin) / 60 * KAL_ROW_H) + 'px';
@@ -369,15 +395,20 @@
 
     // Termin-Block mit seiner Gruppe verknüpfen (Klick → Dialog); zeit-
     // gebundene Blöcke bekommen Resize-Handles (Etappe D: Drag/Resize).
-    function terminKlickbar(g, block) {
+    // Ziehen nur am Abschnitt mit dem Beginn, unteres Handle nur ohne Übernacht.
+    function terminKlickbar(g, block, beginntHier, endetHier) {
         block.setAttribute('data-tdkey', g.key);
         block.classList.add('adm-kal-block--interaktiv');
         block.title += ' · Klicken zum Bearbeiten';
-        if (block.classList.contains('adm-kal-block')) {
-            var h = document.createElement('div');
-            h.className = 'adm-kal-block-resize';
-            h.title = 'Ende ziehen';
-            block.appendChild(h);
+        if (block.classList.contains('adm-kal-block') && !beginntHier) {
+            block.classList.add('adm-kal-block--fortsetzung');
+        } else if (block.classList.contains('adm-kal-block')) {
+            if (endetHier) {
+                var h = document.createElement('div');
+                h.className = 'adm-kal-block-resize';
+                h.title = 'Ende ziehen';
+                block.appendChild(h);
+            }
             var ho = document.createElement('div');
             ho.className = 'adm-kal-block-resize-oben';
             ho.title = 'Beginn ziehen';
@@ -402,6 +433,7 @@
         bis:        document.getElementById('td-bis'),
         prio:       document.getElementById('td-prio'),
         dauer:      document.getElementById('td-dauer'),
+        klartext:   document.getElementById('td-klartext'),
         loeschen:   document.getElementById('td-loeschen'),
         duplizieren:document.getElementById('td-duplizieren'),
         abbrechen:  document.getElementById('td-abbrechen'),
@@ -446,6 +478,42 @@
         td.von.disabled = td.bis.disabled = tdState.ganztags;
         td.loeschen.hidden = !tdState.ids.length;
         td.duplizieren.hidden = !tdState.ids.length;
+        tdKlartext();
+    }
+
+    // Klartext unter den Feldern: was bedeuten Datum + Uhrzeit zusammen?
+    function tdKlartext() {
+        var s = tdState, text = '';
+        if (s.datum_von && s.datum_bis && s.datum_von <= s.datum_bis) {
+            var einTag = s.datum_von === s.datum_bis;
+            var tage = datumMitTag(s.datum_von) + (einTag ? '' : ' bis ' + datumMitTag(s.datum_bis));
+            if (s.ganztags) {
+                text = 'Läuft ganztägig: ' + tage;
+            } else if (istNacht(s)) {
+                text = 'Läuft durchgehend von ' + datumMitTag(s.datum_von) + ' ' + s.von
+                    + ' Uhr bis ' + datumMitTag(s.datum_bis) + ' ' + s.bis + ' Uhr';
+            } else if (s.von && s.bis && s.von !== s.bis) {
+                text = 'Läuft ' + (einTag ? '' : 'täglich ') + 'von ' + s.von + ' bis ' + s.bis + ' Uhr: ' + tage;
+            }
+        }
+        td.klartext.textContent = text;
+    }
+
+    // Endet der Termin nach Mitternacht, braucht er ein späteres Bis-Datum.
+    // Selbst gesetzte Folgetage (autoBis) wandern mit dem Von-Datum mit und
+    // werden zurückgenommen, sobald die Uhrzeit wieder in einen Tag passt.
+    function tdBisDatumAnpassen() {
+        if (!tdState.datum_von) { tdKlartext(); return; }
+        var nacht = !tdState.ganztags && istNacht(tdState);
+        if (tdState.autoBis) {
+            tdState.datum_bis = nacht ? datumPlus(tdState.datum_von, 1) : tdState.datum_von;
+            tdState.autoBis = nacht;
+        } else if (nacht && tdState.datum_bis === tdState.datum_von) {
+            tdState.datum_bis = datumPlus(tdState.datum_von, 1);
+            tdState.autoBis = true;
+        }
+        td.datumBis.value = tdState.datum_bis;
+        tdKlartext();
     }
 
     function tdOeffnen(daten) {
@@ -454,6 +522,12 @@
             datum_von: '', datum_bis: '', ganztags: false,
             von: '', bis: '', prio: 1, dauer: 300
         }, daten);
+        // »24:00« (früher durch Ziehen entstanden) kennt das Uhrzeit-Feld nicht
+        if (tdState.bis === '24:00' && tdState.datum_von === tdState.datum_bis) {
+            tdState.bis = '00:00';
+            tdState.datum_bis = datumPlus(tdState.datum_von, 1);
+        }
+        tdState.autoBis = istNacht(tdState) && tageZwischen(tdState.datum_von, tdState.datum_bis) === 1;
         td.titel.textContent = tdState.ids.length ? 'Termin bearbeiten' : 'Neuer Termin';
         tdBefuelle();
         td.overlay.hidden = false;
@@ -476,15 +550,21 @@
             tdState.datum_bis = tdState.datum_von;
             td.datumBis.value = tdState.datum_bis;
         }
+        tdBisDatumAnpassen();
     });
-    td.datumBis.addEventListener('input', function () { tdState.datum_bis = td.datumBis.value; });
+    td.datumBis.addEventListener('input', function () {
+        tdState.datum_bis = td.datumBis.value;
+        tdState.autoBis = false;
+        tdKlartext();
+    });
     td.ganztags.addEventListener('change', function () {
         tdState.ganztags = td.ganztags.checked;
         if (tdState.ganztags) { tdState.von = ''; tdState.bis = ''; }
+        tdBisDatumAnpassen();
         tdBefuelle();
     });
     ['von', 'bis'].forEach(function (k) {
-        td[k].addEventListener('input', function () { tdState[k] = td[k].value; });
+        td[k].addEventListener('input', function () { tdState[k] = td[k].value; tdBisDatumAnpassen(); });
     });
     td.prio.addEventListener('input',  function () { tdState.prio  = parseInt(td.prio.value, 10) || 0; });
     td.dauer.addEventListener('input', function () { tdState.dauer = parseInt(td.dauer.value, 10) || 300; });
@@ -556,7 +636,8 @@
         if (tdState.datum_von > tdState.datum_bis)    { admMeldung('Das Von-Datum muss vor (oder gleich) dem Bis-Datum liegen.'); return; }
         if (!tdState.ganztags) {
             if (!tdState.von || !tdState.bis) { admMeldung('Bitte Von- und Bis-Uhrzeit angeben oder „Ganztags" wählen.'); return; }
-            if (tdState.von >= tdState.bis)   { admMeldung('„Von" muss vor „Bis" liegen.'); return; }
+            if (tdState.von === tdState.bis)  { admMeldung('„Von" und „Bis" dürfen nicht gleich sein.'); return; }
+            tdBisDatumAnpassen(); // Bis-Datum von Hand auf denselben Tag gestellt → Folgetag
         }
         var p = new URLSearchParams();
         p.append('aktion', 'speichern');
@@ -600,6 +681,13 @@
         return String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
     }
 
+    // Ende aus Minuten ab Mitternacht von datum_von setzen; 24:00 und später
+    // landet auf dem Folgetag (»bis 00:00« = bis Mitternacht).
+    function setzeEnde(neu, endeMin) {
+        neu.datum_bis = datumPlus(neu.datum_von, Math.floor(endeMin / 1440));
+        neu.bis = minZuHhmm(endeMin % 1440);
+    }
+
     // ==== Etappe D: Termin-Blöcke ziehen (Uhrzeit/Tag) + Größe ändern ======
     // Nach dem Loslassen wird sofort gespeichert (gleicher Endpunkt wie der
     // Dialog); bei Fehlern stellt rendere() den alten Stand wieder her.
@@ -628,7 +716,7 @@
         var art = e.target.classList.contains('adm-kal-block-resize') ? 'resize'
                 : e.target.classList.contains('adm-kal-block-resize-oben') ? 'resize-oben' : 'move';
         var col = blk.closest('.adm-kal-tag');
-        if (!col) { return; }
+        if (!col || blk.classList.contains('adm-kal-block--fortsetzung')) { return; }
         drag = {
             art: art, el: blk, key: blk.getAttribute('data-tdkey'),
             startX: e.clientX, startY: e.clientY, moved: false,
@@ -670,30 +758,46 @@
         if (!g) { rendere(); return; }
         var vonMinAlt = zeitZuMin(g.t.von), bisMinAlt = zeitZuMin(g.t.bis);
         if (vonMinAlt == null || bisMinAlt == null) { rendere(); return; }
-        var dauerMin = bisMinAlt - vonMinAlt;
+        var nacht = istNacht(g.t);
+        var mehrereTage = g.t.datum_von !== g.t.datum_bis;
+        var dauerMin = bisMinAlt - vonMinAlt
+            + (nacht ? tageZwischen(g.t.datum_von, g.t.datum_bis) * 1440 : 0);
         var dyMin = snap15Min((e.clientY - d.startY) / KAL_ROW_H * 60);
         var neu = { datum_von: g.t.datum_von, datum_bis: g.t.datum_bis, von: g.t.von, bis: g.t.bis };
 
         if (d.art === 'move') {
-            var vonNeu = Math.max(0, Math.min(24 * 60 - dauerMin, vonMinAlt + dyMin));
+            // Täglich wiederholte Termine bleiben innerhalb eines Tages, alle
+            // anderen dürfen über Mitternacht hinausgeschoben werden.
+            var taeglich = mehrereTage && !nacht;
+            var vonNeu = Math.max(0, Math.min(24 * 60 - (taeglich ? dauerMin : 15), vonMinAlt + dyMin));
             neu.von = minZuHhmm(vonNeu);
-            neu.bis = minZuHhmm(vonNeu + dauerMin);
+            if (taeglich) { neu.bis = minZuHhmm(vonNeu + dauerMin); }
+            else { setzeEnde(neu, vonNeu + dauerMin); }
             var tagDelta = Math.round((e.clientX - d.startX) / d.colW);
             if (tagDelta !== 0) {
-                neu.datum_von = datumPlus(g.t.datum_von, tagDelta);
-                neu.datum_bis = datumPlus(g.t.datum_bis, tagDelta);
+                neu.datum_von = datumPlus(neu.datum_von, tagDelta);
+                neu.datum_bis = datumPlus(neu.datum_bis, tagDelta);
             }
         } else if (d.art === 'resize') {
             var bisNeu = Math.max(vonMinAlt + 15, Math.min(24 * 60, bisMinAlt + dyMin));
-            neu.bis = minZuHhmm(bisNeu);
+            if (mehrereTage) { neu.bis = minZuHhmm(bisNeu); }
+            else { setzeEnde(neu, bisNeu); }
         } else { // resize-oben
-            var vonNeuO = Math.min(bisMinAlt - 15, Math.max(0, vonMinAlt + dyMin));
+            var vonNeuO = Math.min((nacht ? 24 * 60 : bisMinAlt) - 15, Math.max(0, vonMinAlt + dyMin));
             neu.von = minZuHhmm(vonNeuO);
         }
 
         if (neu.von === g.t.von && neu.bis === g.t.bis
             && neu.datum_von === g.t.datum_von && neu.datum_bis === g.t.datum_bis) {
             rendere(); // nichts geändert → nur Optik zurücksetzen
+            return;
+        }
+        // Ein durchgehender Block darf durch Ziehen nicht unbemerkt zu einem
+        // täglich wiederholten Termin werden (das entscheidet allein von/bis).
+        if (nacht && neu.datum_von !== neu.datum_bis && neu.von <= neu.bis) {
+            rendere();
+            admMeldung('So lässt sich der Termin nicht als ein durchgehender Block speichern: '
+                + 'Die Uhrzeit am Ende muss vor der Uhrzeit am Beginn liegen. Bitte in zwei Termine aufteilen.');
             return;
         }
         speichereGruppeDirekt(g, neu);
@@ -736,7 +840,7 @@
         var datum = TAG_DATEN[parseInt(col.getAttribute('data-tag'), 10) - 1];
         tdOeffnen({
             datum_von: datum, datum_bis: datum,
-            von: minZuHhmm(vonMin), bis: minZuHhmm(vonMin + 60)
+            von: minZuHhmm(vonMin), bis: minZuHhmm(vonMin + 60) // 24:00 setzt tdOeffnen um
         });
     });
 

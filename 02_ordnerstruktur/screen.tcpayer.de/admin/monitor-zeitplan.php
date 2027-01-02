@@ -83,11 +83,12 @@ function zr_zeit_pruefen(array $z, array &$fehler, bool &$leer): array
     if (empty($tage)) {
         $fehler[] = 'Jeder Eintrag braucht mindestens einen Wochentag.';
     }
-    // Uhrzeit optional: entweder beide leer (= dauerhaft) ODER beide gesetzt mit von < bis.
+    // Uhrzeit optional: entweder beide leer (= dauerhaft) ODER beide gesetzt.
+    // bis < von = über Mitternacht (endet am Folgetag).
     if (($von === '') !== ($bis === '')) {
         $fehler[] = 'Bitte entweder Von- UND Bis-Uhrzeit angeben oder beide leer lassen (dann läuft der Eintrag dauerhaft).';
-    } elseif ($von !== '' && $von >= $bis) {
-        $fehler[] = 'Bei einem Eintrag mit Uhrzeit muss „von" vor „bis" liegen (' . htmlspecialchars($von . '–' . $bis) . ').';
+    } elseif ($von !== '' && $von === $bis) {
+        $fehler[] = 'Bei einem Eintrag mit Uhrzeit dürfen „von" und „bis" nicht gleich sein (' . htmlspecialchars($von . '–' . $bis) . ').';
     }
     return [implode(',', $tage), $von, $bis];
 }
@@ -275,6 +276,7 @@ function zp_datum_mit_tag(string $iso): string
                 Lege fest, welche Playlist wann auf diesem Monitor läuft. Playlist auswählen,
                 Wochentage anklicken, und optional ein Uhrzeit-Fenster angeben.
                 <strong>Ohne Uhrzeit</strong> läuft der Eintrag ganztags (Fallback).
+                <strong>Über Mitternacht</strong> geht auch: Sa 20:00–01:00 endet So um 01:00.
                 Bei mehreren passenden Einträgen gewinnt die <strong>höhere Priorität</strong>.
                 Mit ↑/↓ die Reihenfolge bei gleicher Priorität festlegen.
             </p>
@@ -296,7 +298,8 @@ function zp_datum_mit_tag(string $iso): string
                 Klick auf eine freie Stelle legt einen neuen Eintrag an, Klick auf einen
                 Block öffnet ihn zum Bearbeiten. Blöcke lassen sich <strong>ziehen</strong>
                 (Uhrzeit ändern, quer = Wochentag tauschen) und an <strong>Ober-/Unterkante</strong>
-                in 15-Minuten-Schritten anpassen. Ganztägige Einträge (Fallback) stehen in der
+                in 15-Minuten-Schritten anpassen. <strong>Über Mitternacht</strong> geht auch:
+                Sa 20:00–01:00 endet So um 01:00 (Ende im Dialog ändern). Ganztägige Einträge (Fallback) stehen in der
                 <strong>Ganztags-Zeile</strong> oben in ihrer Tagesspalte — Klick auf eine
                 freie Stelle dort legt einen neuen Fallback für den Tag an.
                 Überlappende Einträge stehen nebeneinander —
@@ -316,7 +319,8 @@ function zp_datum_mit_tag(string $iso): string
                 Lege fest, welcher Ticker wann im Footer dieses Monitors läuft. Pro
                 Eintrag: Ticker (Kachel anklicken) + Wochentage + <strong>optional</strong>
                 ein Uhrzeit-Fenster. <strong>Ohne Uhrzeit läuft der Ticker
-                dauerhaft</strong> an den gewählten Tagen. Sind mehrere Ticker
+                dauerhaft</strong> an den gewählten Tagen. <strong>Über Mitternacht</strong>
+                geht auch: Sa 20:00–01:00 endet So um 01:00. Sind mehrere Ticker
                 gleichzeitig aktiv, werden ihre Texte <strong>gemischt</strong>
                 nacheinander angezeigt — <strong>keine Priorität</strong>.
             </p>
@@ -367,6 +371,7 @@ function zp_datum_mit_tag(string $iso): string
             <label>Priorität <input type="number" id="zd-prio" step="1" min="0" value="1" style="width:5em"></label>
             <label>Dauer&nbsp;(s) <input type="number" id="zd-dauer" min="10" step="10" value="300" style="width:6em"></label>
         </div>
+        <p id="zd-klartext" class="adm-klartext" aria-live="polite"></p>
         <div class="adm-dialog-aktionen">
             <button type="button" id="zd-loeschen" class="adm-btn adm-btn-grau" hidden>Löschen</button>
             <button type="button" id="zd-duplizieren" class="adm-btn adm-btn-grau" hidden title="Diesen Eintrag als Vorlage übernehmen — anschließend Tage/Zeit anpassen und speichern">Duplizieren</button>
